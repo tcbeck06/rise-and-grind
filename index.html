@@ -1,0 +1,1317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Rise &amp; Grind">
+<title>Rise &amp; Grind</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+  .wod-text { white-space: pre-line; line-height: 1.6; }
+  .pill { padding: 0.5rem 0.85rem; border-radius: 9999px; font-weight: 600; font-size: 0.875rem; transition: all 0.15s; border: 1px solid rgb(51 65 85); background: rgb(30 41 59); color: rgb(203 213 225); }
+  .pill.active { background: rgb(234 88 12); border-color: rgb(234 88 12); color: white; }
+  .pill:active { transform: scale(0.96); }
+  .btn-primary { background: rgb(234 88 12); color: white; font-weight: 700; padding: 0.875rem 1.25rem; border-radius: 0.75rem; transition: all 0.15s; }
+  .btn-primary:hover { background: rgb(194 65 12); }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-ghost { background: rgb(30 41 59); color: rgb(203 213 225); font-weight: 600; padding: 0.625rem 1rem; border-radius: 0.5rem; }
+  .card { background: rgb(30 41 59); border-radius: 1rem; border: 1px solid rgb(51 65 85); }
+  input, select { color-scheme: dark; }
+  /* Hide number input spinners */
+  input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
+  input[type=number] { -moz-appearance: textfield; }
+</style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen pb-24">
+<div id="app"></div>
+
+<script>
+"use strict";
+
+// ============================================================
+// STORAGE
+// ============================================================
+const STORAGE_KEY = "garage-wod-v1";
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch (e) { return null; }
+}
+
+function saveState() {
+  const data = { profile: state.profile, history: state.history };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+}
+
+// ============================================================
+// STATE
+// ============================================================
+const state = {
+  view: "setup",         // setup | today | history | prs | settings
+  profile: null,         // { gender, equipment, prs }
+  history: [],           // [{ id, date, wodId, wodName, description, focus, result, notes }]
+  currentWod: null,      // generated but not yet logged
+  inputs: { focus: "metcon", time: 30, energy: 3 },
+};
+
+// ============================================================
+// WOD LIBRARY
+// ============================================================
+// equipment keys: barbell, plates, rack, db, kb, platform, pullupBar, rings, rower, bike, jumpRope, run, box, wallBall
+// scaling.basis: which 1RM to use; weight = min(rx, pct * basisPR); if no PR, fall back to rx
+// resultType: time | rounds | weight | distance | quality
+const WODS = [
+  // ---------- THE GIRLS ----------
+  { id: "fran", name: "Fran", category: "girl", focus: "metcon", timeMin: 4, timeMax: 12,
+    equipment: ["barbell", "pullupBar"],
+    description: "21-15-9 reps for time:\n• Thrusters @ {wt}\n• Pull-ups",
+    scaling: { wt: { rxM: 95, rxF: 65, pct: 0.65, basis: "pressStrict" } },
+    resultType: "time",
+    notes: "Sub for pull-ups: ring rows or jumping pull-ups. Goal is unbroken thrusters round 1." },
+
+  { id: "grace", name: "Grace", category: "girl", focus: "metcon", timeMin: 2, timeMax: 10,
+    equipment: ["barbell"],
+    description: "30 Clean and Jerks for time @ {wt}",
+    scaling: { wt: { rxM: 135, rxF: 95, pct: 0.55, basis: "clean" } },
+    resultType: "time",
+    notes: "Power clean + push jerk is fine. Sprint pace." },
+
+  { id: "isabel", name: "Isabel", category: "girl", focus: "metcon", timeMin: 2, timeMax: 10,
+    equipment: ["barbell", "platform"],
+    description: "30 Snatches for time @ {wt}",
+    scaling: { wt: { rxM: 135, rxF: 95, pct: 0.65, basis: "snatch" } },
+    resultType: "time",
+    notes: "Power snatch. Drop and reset every rep." },
+
+  { id: "elizabeth", name: "Elizabeth", category: "girl", focus: "metcon", timeMin: 5, timeMax: 18,
+    equipment: ["barbell", "rings"],
+    description: "21-15-9 reps for time:\n• Cleans @ {wt}\n• Ring Dips",
+    scaling: { wt: { rxM: 135, rxF: 95, pct: 0.6, basis: "clean" } },
+    resultType: "time",
+    notes: "Sub ring dips: bench dips or push-ups (2:1)." },
+
+  { id: "diane", name: "Diane", category: "girl", focus: "metcon", timeMin: 3, timeMax: 12,
+    equipment: ["barbell"],
+    description: "21-15-9 reps for time:\n• Deadlifts @ {wt}\n• Handstand Push-ups",
+    scaling: { wt: { rxM: 225, rxF: 155, pct: 0.55, basis: "deadlift" } },
+    resultType: "time",
+    notes: "Sub HSPU: pike push-ups or DB strict press (2:1)." },
+
+  { id: "helen", name: "Helen", category: "girl", focus: "metcon", timeMin: 7, timeMax: 18,
+    equipment: ["kb", "pullupBar", "run"],
+    description: "3 rounds for time:\n• 400m Run\n• 21 Kettlebell Swings @ {wt}\n• 12 Pull-ups",
+    scaling: { wt: { rxM: 53, rxF: 35, pct: 1, basis: "kb" } },
+    resultType: "time",
+    notes: "Sub run: 500m row or 30 cal bike. Sub pull-ups: ring rows." },
+
+  { id: "cindy", name: "Cindy", category: "girl", focus: "metcon", timeMin: 20, timeMax: 20,
+    equipment: ["pullupBar"],
+    description: "20 min AMRAP:\n• 5 Pull-ups\n• 10 Push-ups\n• 15 Air Squats",
+    scaling: {},
+    resultType: "rounds",
+    notes: "Pace it. Goal: 20+ rounds. Sub pull-ups: ring rows." },
+
+  { id: "mary", name: "Mary", category: "girl", focus: "metcon", timeMin: 20, timeMax: 20,
+    equipment: ["pullupBar"],
+    description: "20 min AMRAP:\n• 5 Handstand Push-ups\n• 10 Pistol Squats (alternating)\n• 15 Pull-ups",
+    scaling: {},
+    resultType: "rounds",
+    notes: "Sub HSPU: pike push-ups. Sub pistols: split squats." },
+
+  { id: "annie", name: "Annie", category: "girl", focus: "metcon", timeMin: 5, timeMax: 18,
+    equipment: ["jumpRope"],
+    description: "50-40-30-20-10 reps for time:\n• Double-unders\n• Sit-ups",
+    scaling: {},
+    resultType: "time",
+    notes: "Sub DUs: 2x singles or 30s hard rope work per round." },
+
+  { id: "karen", name: "Karen", category: "girl", focus: "metcon", timeMin: 5, timeMax: 15,
+    equipment: ["wallBall"],
+    description: "150 Wall Balls for time @ {wt} to 10ft target",
+    scaling: { wt: { rxM: 20, rxF: 14, pct: 1, basis: "wallBall" } },
+    resultType: "time",
+    notes: "Sub: DB thrusters @ light weight. Break early, don't grind." },
+
+  { id: "jackie", name: "Jackie", category: "girl", focus: "metcon", timeMin: 6, timeMax: 18,
+    equipment: ["barbell", "rower", "pullupBar"],
+    description: "For time:\n• 1000m Row\n• 50 Thrusters @ {wt}\n• 30 Pull-ups",
+    scaling: { wt: { rxM: 45, rxF: 35, pct: 1, basis: "barbell" } },
+    resultType: "time",
+    notes: "Empty bar thrusters — the row sets you up to fail. Pace the row." },
+
+  { id: "nancy", name: "Nancy", category: "girl", focus: "metcon", timeMin: 12, timeMax: 25,
+    equipment: ["barbell", "rack", "run"],
+    description: "5 rounds for time:\n• 400m Run\n• 15 Overhead Squats @ {wt}",
+    scaling: { wt: { rxM: 95, rxF: 65, pct: 0.5, basis: "snatch" } },
+    resultType: "time",
+    notes: "OHS will smoke you. Sub run: 500m row." },
+
+  // ---------- HEROES ----------
+  { id: "murph", name: "Murph", category: "hero", focus: "metcon", timeMin: 35, timeMax: 70,
+    equipment: ["pullupBar", "run"],
+    description: "For time (with vest if you have one):\n• 1 mile Run\n• 100 Pull-ups\n• 200 Push-ups\n• 300 Air Squats\n• 1 mile Run",
+    scaling: {},
+    resultType: "time",
+    notes: "Partition the middle however you want (e.g., 20 rounds of 5/10/15). No vest = no problem." },
+
+  { id: "dt", name: "DT", category: "hero", focus: "metcon", timeMin: 8, timeMax: 20,
+    equipment: ["barbell"],
+    description: "5 rounds for time:\n• 12 Deadlifts @ {wt}\n• 9 Hang Power Cleans @ {wt}\n• 6 Push Jerks @ {wt}",
+    scaling: { wt: { rxM: 155, rxF: 105, pct: 0.65, basis: "clean" } },
+    resultType: "time",
+    notes: "Push jerk is the limiter. Cycle the bar in big sets early." },
+
+  { id: "jt", name: "JT", category: "hero", focus: "metcon", timeMin: 8, timeMax: 25,
+    equipment: ["rings"],
+    description: "21-15-9 reps for time:\n• Handstand Push-ups\n• Ring Dips\n• Push-ups",
+    scaling: {},
+    resultType: "time",
+    notes: "Pure pressing volume. Sub ring dips: bench dips. Sub HSPU: pike push-ups." },
+
+  { id: "kalsu", name: "Kalsu", category: "hero", focus: "metcon", timeMin: 18, timeMax: 35,
+    equipment: ["barbell", "rack"],
+    description: "100 Thrusters @ {wt} for time.\nEMOM start with 5 burpees before continuing thrusters.",
+    scaling: { wt: { rxM: 135, rxF: 95, pct: 0.55, basis: "pressStrict" } },
+    resultType: "time",
+    notes: "Brutal. Scale weight aggressively. If you don't finish thrusters in the minute, do the burpees and continue." },
+
+  { id: "tommyV", name: "Tommy V", category: "hero", focus: "metcon", timeMin: 15, timeMax: 30,
+    equipment: ["barbell", "rope"],
+    description: "21-15-9 reps for time:\n• Thrusters @ {wt}\n• Rope Climbs (15ft)",
+    scaling: { wt: { rxM: 115, rxF: 75, pct: 0.6, basis: "pressStrict" } },
+    resultType: "time",
+    notes: "No rope? Sub strict pull-ups (3:1) or 30s dead hang per climb." },
+
+  // ---------- STRENGTH (singles or sets) ----------
+  { id: "back-squat-5x5", name: "Back Squat 5x5", category: "strength", focus: "strength", timeMin: 30, timeMax: 50,
+    equipment: ["barbell", "rack"],
+    description: "5 sets of 5 reps:\n• Back Squat @ {wt}\n\nWorking weight (after warm-up). Rest 2-3 min between sets.",
+    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.78, basis: "backSquat" } },
+    resultType: "weight",
+    notes: "If all 25 reps go up clean, add 5–10lb next session." },
+
+  { id: "front-squat-5x3", name: "Front Squat 5x3", category: "strength", focus: "strength", timeMin: 25, timeMax: 45,
+    equipment: ["barbell", "rack"],
+    description: "5 sets of 3 reps:\n• Front Squat @ {wt}\n\nRest 2 min between sets.",
+    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.82, basis: "frontSquat" } },
+    resultType: "weight",
+    notes: "Elbows high. Treat the last set as the top set." },
+
+  { id: "deadlift-5x3", name: "Deadlift 5x3", category: "strength", focus: "strength", timeMin: 25, timeMax: 45,
+    equipment: ["barbell", "platform"],
+    description: "5 sets of 3 reps:\n• Deadlift @ {wt}\n\nReset every rep. Rest 2-3 min.",
+    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.8, basis: "deadlift" } },
+    resultType: "weight",
+    notes: "Singles, not touch-and-go. Quality over numbers." },
+
+  { id: "press-5x5", name: "Strict Press 5x5", category: "strength", focus: "strength", timeMin: 25, timeMax: 40,
+    equipment: ["barbell", "rack"],
+    description: "5 sets of 5 reps:\n• Strict Overhead Press @ {wt}\n\nNo dip, no drive. Rest 2 min.",
+    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.78, basis: "pressStrict" } },
+    resultType: "weight",
+    notes: "Hardest small lift. Patience pays off." },
+
+  { id: "bench-5x5", name: "Bench Press 5x5", category: "strength", focus: "strength", timeMin: 25, timeMax: 40,
+    equipment: ["barbell", "rack"],
+    description: "5 sets of 5 reps:\n• Bench Press @ {wt}\n\nRest 2-3 min.",
+    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.78, basis: "bench" } },
+    resultType: "weight",
+    notes: "Pause briefly on chest if no spotter. Conservative load." },
+
+  { id: "clean-emom", name: "Clean EMOM", category: "strength", focus: "strength", timeMin: 12, timeMax: 12,
+    equipment: ["barbell", "platform"],
+    description: "EMOM 12 minutes:\n• 1 Squat Clean @ {wt}",
+    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.75, basis: "clean" } },
+    resultType: "weight",
+    notes: "Touch the floor every rep. Add 5lb every 3 minutes if it's moving fast." },
+
+  { id: "snatch-complex", name: "Snatch Complex", category: "strength", focus: "strength", timeMin: 25, timeMax: 40,
+    equipment: ["barbell", "platform"],
+    description: "Every 2 min x 6:\n• 1 Power Snatch + 1 Hang Squat Snatch + 1 OHS @ {wt}",
+    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.7, basis: "snatch" } },
+    resultType: "weight",
+    notes: "Build over the 6 sets. Form > weight." },
+
+  { id: "find-1rm", name: "Find Today's 1RM", category: "strength", focus: "strength", timeMin: 35, timeMax: 60,
+    equipment: ["barbell", "rack"],
+    description: "Build to a heavy single (today's max) on:\n• Back Squat OR Deadlift OR Clean (pick one)\n\nWorking sets after warm-up: 90% x 1, 95% x 1, then attempts.",
+    scaling: {},
+    resultType: "weight",
+    notes: "Not a true 1RM — just today's heavy. If a rep slows down, stop." },
+
+  // ---------- TEMPLATED METCONS (no name) ----------
+  { id: "metcon-kbs-bj-run", name: "5 RFT", category: "metcon", focus: "metcon", timeMin: 15, timeMax: 30,
+    equipment: ["kb", "box", "run"],
+    description: "5 rounds for time:\n• 400m Run\n• 15 Kettlebell Swings @ {wt}\n• 12 Box Jumps (24/20)",
+    scaling: { wt: { rxM: 53, rxF: 35, pct: 1, basis: "kb" } },
+    resultType: "time",
+    notes: "Sub run: 500m row or 1:30 air bike. Sub box: jumping lunges." },
+
+  { id: "metcon-db-thruster-burpee", name: "21-15-9 DB Thruster / Burpee", category: "metcon", focus: "metcon", timeMin: 6, timeMax: 16,
+    equipment: ["db"],
+    description: "21-15-9 reps for time:\n• DB Thrusters @ {wt} (each hand)\n• Burpees over the DBs",
+    scaling: { wt: { rxM: 50, rxF: 35, pct: 1, basis: "db" } },
+    resultType: "time",
+    notes: "Bicep stamp on every burpee. Two DBs in racked position for thrusters." },
+
+  { id: "metcon-press-pushup-squat", name: "20min AMRAP Press/Push/Squat", category: "metcon", focus: "metcon", timeMin: 20, timeMax: 20,
+    equipment: ["barbell"],
+    description: "20 min AMRAP:\n• 5 Strict Press @ {wt}\n• 10 Push-ups\n• 15 Air Squats",
+    scaling: { wt: { rxM: 95, rxF: 65, pct: 0.6, basis: "pressStrict" } },
+    resultType: "rounds",
+    notes: "Steady. Goal: 12+ rounds." },
+
+  { id: "metcon-power-clean-burpee", name: "EMOM 10: PC + Burpees", category: "metcon", focus: "metcon", timeMin: 10, timeMax: 10,
+    equipment: ["barbell"],
+    description: "EMOM 10 minutes:\n• 3 Power Cleans @ {wt}\n• 5 Burpees",
+    scaling: { wt: { rxM: 155, rxF: 105, pct: 0.7, basis: "clean" } },
+    resultType: "quality",
+    notes: "Stay ahead of the clock. If you can't finish in :45, scale weight." },
+
+  { id: "metcon-death-by-burpees", name: "Death by Burpees", category: "metcon", focus: "metcon", timeMin: 8, timeMax: 20,
+    equipment: [],
+    description: "Min 1: 1 burpee\nMin 2: 2 burpees\n... continue adding 1 per minute until you can't complete in the minute.",
+    scaling: {},
+    resultType: "rounds",
+    notes: "Score = last completed minute. Most people fail around min 14-18." },
+
+  { id: "metcon-tabata-mash", name: "Tabata Mash", category: "metcon", focus: "metcon", timeMin: 16, timeMax: 16,
+    equipment: ["jumpRope", "wallBall"],
+    description: "Tabata (8 rounds, 20s on / 10s off) on each, in order:\n• Air Squats\n• Sit-ups\n• Push-ups\n• Jump Rope (singles)",
+    scaling: {},
+    resultType: "rounds",
+    notes: "Score = lowest single round across all 4 movements. 1 min rest between movements." },
+
+  { id: "metcon-chipper", name: "Garage Chipper", category: "metcon", focus: "metcon", timeMin: 15, timeMax: 30,
+    equipment: ["barbell", "kb", "rower"],
+    description: "For time:\n• 50 cal Row\n• 40 KB Swings @ {kbWt}\n• 30 Push-ups\n• 20 Front Squats @ {fsWt}\n• 10 Burpee Pull-ups",
+    scaling: {
+      kbWt: { rxM: 53, rxF: 35, pct: 1, basis: "kb" },
+      fsWt: { rxM: 135, rxF: 95, pct: 0.55, basis: "frontSquat" }
+    },
+    resultType: "time",
+    notes: "Pace the row — don't redline early. Pull-ups optional if no bar." },
+
+  { id: "metcon-running-clock", name: "Running Clock Pyramid", category: "metcon", focus: "metcon", timeMin: 20, timeMax: 20,
+    equipment: ["db", "rower"],
+    description: "Running clock 20 min:\n• 0-5 min: max cal row\n• 5-10 min: max DB snatches @ {wt} (alternating)\n• 10-15 min: max burpees\n• 15-20 min: max air squats\n\nScore = total reps + cals.",
+    scaling: { wt: { rxM: 50, rxF: 35, pct: 1, basis: "db" } },
+    resultType: "rounds",
+    notes: "1 min transition? No. Go straight through." },
+
+  { id: "metcon-emom-grunt", name: "30 min EMOM Grunt", category: "metcon", focus: "metcon", timeMin: 30, timeMax: 30,
+    equipment: ["kb", "db", "rower"],
+    description: "EMOM 30 minutes (rotate):\n• Min 1: 15 cal Row\n• Min 2: 12 DB Push Press @ {wt}\n• Min 3: 15 KB Swings @ {kbWt}\n\nRepeat 10x.",
+    scaling: {
+      wt: { rxM: 50, rxF: 35, pct: 1, basis: "db" },
+      kbWt: { rxM: 53, rxF: 35, pct: 1, basis: "kb" }
+    },
+    resultType: "quality",
+    notes: "Built to be sustainable. If you fall behind, keep moving and scale next round." },
+
+  { id: "metcon-21s", name: "21s", category: "metcon", focus: "metcon", timeMin: 8, timeMax: 18,
+    equipment: ["barbell", "kb"],
+    description: "21-15-9 for time:\n• Deadlifts @ {wt}\n• KB Swings @ {kbWt}",
+    scaling: {
+      wt: { rxM: 225, rxF: 155, pct: 0.5, basis: "deadlift" },
+      kbWt: { rxM: 53, rxF: 35, pct: 1, basis: "kb" }
+    },
+    resultType: "time",
+    notes: "Hinge volume. Keep the back tight." },
+
+  // ---------- SKILL DAYS ----------
+  { id: "skill-handstand", name: "Handstand Skill", category: "skill", focus: "skill", timeMin: 25, timeMax: 40,
+    equipment: [],
+    description: "Skill block (no clock):\n• 5 min wall-walks practice\n• 5 min handstand holds (against wall)\n• 5 min kick-up practice (free standing)\n• Finisher: 3 rounds of 30s HS hold + 10 push-ups",
+    scaling: {},
+    resultType: "quality",
+    notes: "Quality reps. Stop before form breaks down." },
+
+  { id: "skill-doubleunder", name: "Double-Under Skill", category: "skill", focus: "skill", timeMin: 20, timeMax: 30,
+    equipment: ["jumpRope"],
+    description: "Skill block:\n• 3 min single-under warmup\n• 5 sets x 30s max DUs (rest 30s)\n• 10 sets x 10 DUs (rest as needed)\n• Finisher: 100 DUs for time",
+    scaling: {},
+    resultType: "time",
+    notes: "Stay tall. Wrists, not shoulders." },
+
+  { id: "skill-oly", name: "Olympic Lift Technique", category: "skill", focus: "skill", timeMin: 30, timeMax: 50,
+    equipment: ["barbell", "platform"],
+    description: "Skill / light technique:\n• 5x3 Snatch high pull (light)\n• 5x3 Hang power snatch (light)\n• 5x3 Snatch balance\n• Build to a moderate full snatch single",
+    scaling: {},
+    resultType: "weight",
+    notes: "Form session, not a max effort. Empty bar to maybe 70%." },
+
+  { id: "skill-pistol", name: "Pistol Squat Skill", category: "skill", focus: "skill", timeMin: 20, timeMax: 30,
+    equipment: [],
+    description: "Skill block:\n• 5 min ankle/hip mobility\n• 5x5 each leg: assisted pistol (hold rack/post)\n• 5x3 each leg: box pistol (sit + stand)\n• Finisher: max unbroken pistols each leg",
+    scaling: {},
+    resultType: "rounds",
+    notes: "Knee tracks over toe, heel stays down." },
+
+  // ---------- SUNDAY PREP / AEROBIC ----------
+  { id: "sunday-row-z2", name: "Z2 Row", category: "aerobic", focus: "sunday", timeMin: 30, timeMax: 45,
+    equipment: ["rower"],
+    description: "Steady-state row, 30-45 min.\n• Target: nasal breathing the whole time\n• Pace: 2:15-2:30 / 500m for most\n• Score = total meters",
+    scaling: {},
+    resultType: "distance",
+    notes: "Conversation pace. If you can't talk, slow down." },
+
+  { id: "sunday-mobility", name: "Mobility + Drills", category: "aerobic", focus: "sunday", timeMin: 30, timeMax: 45,
+    equipment: [],
+    description: "Active recovery:\n• 10 min: hip/ankle/t-spine flow\n• 10 min: shoulder + lat work\n• 10 min: light skill (pick one weak movement, drill technique only)\n• Finish: 5 min walk or easy row",
+    scaling: {},
+    resultType: "quality",
+    notes: "No load, no clock. Move and breathe." },
+
+  { id: "sunday-long-emom", name: "Long Easy EMOM", category: "aerobic", focus: "sunday", timeMin: 30, timeMax: 40,
+    equipment: ["kb", "rower"],
+    description: "EMOM 30 minutes (rotate):\n• Min 1: 12 cal row (easy)\n• Min 2: 15 KB swings @ light weight\n• Min 3: 30s plank\n\nRepeat 10x.",
+    scaling: {},
+    resultType: "quality",
+    notes: "Stay aerobic. Each minute should end with 20s+ rest. Heavy = wrong." },
+
+  { id: "sunday-walk-mobility", name: "Walk + Stretch", category: "aerobic", focus: "sunday", timeMin: 30, timeMax: 60,
+    equipment: ["run"],
+    description: "Easy aerobic + mobility:\n• 30-60 min walk (outside if possible)\n• Followed by 10 min full-body stretch (couch stretch, pigeon, doorway pec, t-spine on foam)",
+    scaling: {},
+    resultType: "quality",
+    notes: "Lowest stress option. Use this when you're beat up." },
+
+  { id: "sunday-aerobic-chipper", name: "Aerobic Chipper", category: "aerobic", focus: "sunday", timeMin: 25, timeMax: 40,
+    equipment: ["rower", "kb", "jumpRope"],
+    description: "For time at moderate pace (NOT max effort):\n• 2000m Row\n• 100 KB Swings @ {wt} (light)\n• 200 single-under jump rope\n• 50 air squats\n• 1000m Row",
+    scaling: { wt: { rxM: 35, rxF: 26, pct: 1, basis: "kb" } },
+    resultType: "time",
+    notes: "Should feel like you could go 50% longer. Not a Saturday WOD." },
+];
+
+// ============================================================
+// PROGRAM CYCLE (6-day hybrid, 6-week block, deload wk 6, lifts rotate per cycle)
+// ============================================================
+// dayIndex uses JS getDay(): Sun=0, Mon=1, ..., Sat=6
+
+// Strength lift rotation across cycles (auto-advances each 6-week block)
+const STRENGTH_ROTATIONS = [
+  { monLift: { name: "Back Squat", basis: "backSquat", type: "grind" },
+    wedLift: { name: "Strict Press", basis: "pressStrict", type: "grind" } },
+  { monLift: { name: "Front Squat", basis: "frontSquat", type: "grind" },
+    wedLift: { name: "Push Press", basis: "pushPress", type: "grind" } },
+  { monLift: { name: "Deadlift", basis: "deadlift", type: "grind" },
+    wedLift: { name: "Push Jerk", basis: "pushPress", type: "grind",
+               note: "Jerk sits ~105-110% of push press. Start conservative — bar path stays crisp before load." } },
+  { monLift: { name: "Power Clean", basis: "clean", type: "oly",
+               note: "Full extension, catch high, reset every rep." },
+    wedLift: { name: "Strict Press", basis: "pressStrict", type: "grind" } },
+  { monLift: { name: "Squat Clean", basis: "clean", type: "oly",
+               note: "Full clean — receive in the bottom of a front squat. Stand up before the next rep." },
+    wedLift: { name: "Push Press", basis: "pushPress", type: "grind" } },
+  { monLift: { name: "Snatch", basis: "snatch", type: "oly",
+               note: "Power or squat snatch — your call. Priority is bar path, not load." },
+    wedLift: { name: "Push Jerk", basis: "pushPress", type: "grind",
+               note: "Jerk sits ~105-110% of push press." } },
+];
+
+// 6-week progression schemes — "grind" for squat/press/DL, "oly" for clean/snatch
+const STRENGTH_WEEKS = {
+  grind: {
+    1: { scheme: "5x5", pct: 72 },
+    2: { scheme: "5x5", pct: 76 },
+    3: { scheme: "5x4", pct: 80 },
+    4: { scheme: "5x3", pct: 84 },
+    5: { scheme: "3x3", pct: 88, note: "Or work up to a heavy triple." },
+    6: { scheme: "3x5", pct: 60, note: "Deload — snappy reps, no grind." },
+  },
+  oly: {
+    1: { scheme: "5x3", pct: 70 },
+    2: { scheme: "5x3", pct: 75 },
+    3: { scheme: "5x2", pct: 80 },
+    4: { scheme: "5x2", pct: 85 },
+    5: { scheme: "5x1", pct: 90, note: "Or work up to a heavy single." },
+    6: { scheme: "5x2", pct: 60, note: "Deload — technique focus." },
+  },
+};
+
+// Weekly metcon rotations — 6 unique per slot per cycle
+const METCONS = {
+  mon: [
+    "8-min AMRAP:\n• 10 DB Thrusters (2x40 lb)\n• 12 KB Swings\n• 12 Alternating Reverse Lunges",
+    "10-min AMRAP:\n• 15 KB Swings\n• 10 Burpees\n• 15 Air Squats",
+    "5 rounds for time (cap 12 min):\n• 200m Run\n• 15 DB Snatches (45 lb, alternating)\n• 10 Push-ups",
+    "12-min AMRAP:\n• 8 Goblet Squats (heavy KB)\n• 8 DB Push Press (2x40 lb)\n• 8 V-Ups",
+    "4 rounds for time:\n• 30 Double-unders (or 60 singles)\n• 15 DB Thrusters (2x35 lb)\n• 10 KB Swings",
+    "Deload — 6-min AMRAP at easy pace:\n• 8 DB Thrusters (2x30 lb)\n• 10 KB Swings (light)\n• 10 Air Squats",
+  ],
+  wed: [
+    "3 rounds for time (~9 min target):\n• 15 KB Swings\n• 10 Push-ups\n• 8 Inverted Rows (barbell in rack, set at hip height)",
+    "10-min AMRAP:\n• 10 DB Bent-Over Rows (5 per arm, 45 lb)\n• 10 Push-ups\n• 15 Sit-ups",
+    "5 rounds for time:\n• 12 DB Push Press (2x35 lb)\n• 8 Renegade Rows (2x30 lb, alternating)\n• 200m Run",
+    "4 rounds for time:\n• 15 KB Swings\n• 12 Push-ups\n• 6 Inverted Rows",
+    "12-min EMOM (rotate):\n• Min 1: 10 Burpees\n• Min 2: 12 KB Swings\n• Min 3: 30s Hollow Hold",
+    "Deload — 3 rounds for quality (no clock):\n• 10 KB Swings (light)\n• 8 Push-ups\n• 6 Inverted Rows",
+  ],
+  thu: [
+    "HELEN variant — 3 rounds for time:\n• 400m Run\n• 21 KB Swings\n• 12 Inverted Rows\n\nTarget: sub 12:00",
+    "21-15-9 for time:\n• DB Thrusters (2x35 lb)\n• KB Swings\n• Sit-ups\n\nTarget: 8-14 min",
+    "NANCY — 5 rounds for time:\n• 400m Run\n• 15 Overhead Squats (95/65 lb — ~50% of snatch)\n\nTarget: 15-22 min",
+    "CHIEF — 5 x 3-min AMRAP (rest 1 min between):\n• 3 Power Cleans (135 lb, ~65% of clean 1RM)\n• 6 Push-ups\n• 9 Air Squats\n\nScore = total rounds across all 5",
+    "DT-style — 5 rounds for time:\n• 12 Deadlifts (155 lb, ~65% of DL 1RM)\n• 9 Hang Power Cleans (same bar)\n• 6 Push Jerks (same bar)\n\nTarget: 12-18 min",
+    "Deload — 15-min AMRAP at steady conversational pace:\n• 8 Air Squats\n• 8 Push-ups\n• 8 Sit-ups\n\nStop ~2 rounds before your target.",
+  ],
+  fri: [
+    "RUN: 30 min conversational pace (full-sentence talkable)",
+    "Fartlek RUN — 35 min:\n• 4 x (2 min faster / 6 min easy)\n• 3 min cooldown",
+    "RUN: 40 min conversational pace",
+    "Progression RUN — 45 min:\n• 15 min easy\n• 15 min moderate\n• 15 min moderate-hard",
+    "RUN: 50 min conversational (or 5 miles, whichever first)",
+    "Deload RUN: 20 min very easy",
+  ],
+  sat: [
+    "For time (25 min cap):\n• 800m Run\n• 50 KB Swings\n• 40 Air Squats\n• 30 Push-ups\n• 20 Burpees\n• 10 DB Thrusters (2x40 lb)\n• 800m Run",
+    "For time (30 min cap):\n• 1 mile Run\n• 50 DB Snatches (45 lb, alternating)\n• 50 Sit-ups\n• 50 KB Swings\n• 50 Air Squats",
+    "For time (35 min cap — the big one):\n• 1 mile Run\n• 100 KB Swings\n• 100 Push-ups\n• 100 Air Squats\n• 1 mile Run",
+    "For time (25 min cap):\n• 21-15-9 of DB Thrusters (2x35 lb) + KB Swings + Alternating Reverse Lunges\n• 400m Run between rounds\n\n(So: 21 each → 400m → 15 each → 400m → 9 each)",
+    "5 RFT + finisher (30 min cap):\n• 400m Run\n• 15 DB Deadlifts (2x45 lb)\n• 10 DB Push Press (2x35 lb)\n• 8 DB Bent-Over Rows (4 per arm)\n\nFinisher: 100 Double-unders",
+    "Deload — for quality, no clock:\n• 400m Walk-Jog\n• 30 KB Swings (light)\n• 20 Push-ups\n• 20 Air Squats\n• 400m Walk-Jog",
+  ],
+  tue: [
+    "Intervals RUN: 6 x 400m @ 5k effort (rest 90s walk)",
+    "Tempo RUN: 2 x 10 min @ comfortably hard (rest 3 min walk)",
+    "Hill intervals RUN: 6 x 60s uphill hard (jog down recover)\n\nNo hills? Sub: 6 rounds of (30 double-unders + 30s hard flat run + 60s walk)",
+    "Fartlek RUN — 30 min: alternate 2 min hard / 2 min easy",
+    "Ladder RUN: 400 / 800 / 1200 / 800 / 400m @ 5k effort (walk half the distance between)",
+    "Deload — easy aerobic RUN: 25-30 min conversational",
+  ],
+  sun: [
+    "Pick ONE:\n\n• 30 min brisk walk\n• Yoga flow / mobility 20-30 min\n• Light jump rope 5 min + 15 min mobility\n\nGoal: recovery + blood flow. Not a workout.",
+    "Same as last Sunday — pick your poison. Rest is training too.",
+    "Same as last Sunday — recovery-first.",
+    "Same — mobility, walk, or easy jump rope. No hero moves.",
+    "Same — recovery + blood flow.",
+    "Deload — full rest day OR a light 15 min walk. That's it.",
+  ],
+};
+
+const CYCLE = [
+  {
+    key: "mon", dayIndex: 1, title: "Strength Lower + Short Metcon",
+    hasStrength: true, strengthKey: "monLift", metconKey: "mon",
+    warmup: [
+      "Row/bike 3 min easy",
+      "2 rounds: 10 air squats, 10 push-ups, 10 walking lunges, 10 leg swings per side",
+      "Empty bar: 5 reps of today's lift, then 5 @ 50%, 3 @ 70%",
+    ],
+    cooldown: ["5 min easy walk or row", "Couch stretch — 2 min per side", "Pigeon pose — 90s per side"],
+  },
+  {
+    key: "tue", dayIndex: 2, title: "Run — Intervals, Tempo, or Fartlek",
+    hasStrength: false, metconKey: "tue",
+    warmup: [
+      "Row/bike 3 min easy OR walk-jog 5 min",
+      "2 rounds: 10 leg swings per side, 10 walking knee hugs, 10 walking lunges, 10 A-skips",
+      "4 x 20s strides @ ~80% (walk 40s between)",
+    ],
+    cooldown: ["5-10 min walk", "Calf stretch — 60s per side", "Hip flexor stretch — 90s per side"],
+  },
+  {
+    key: "wed", dayIndex: 3, title: "Strength Upper + Short Metcon",
+    hasStrength: true, strengthKey: "wedLift", metconKey: "wed",
+    warmup: [
+      "Row/bike 3 min easy",
+      "2 rounds: 10 band pull-aparts (or arm circles), 10 push-ups, 10 scap shrugs",
+      "Empty bar (or light DBs): 5 reps of today's lift, then 5 @ 50%, 3 @ 70%",
+    ],
+    cooldown: ["5 min easy row/bike", "Doorway pec stretch — 60s per side", "Thread-the-needle — 45s per side"],
+  },
+  {
+    key: "thu", dayIndex: 4, title: "Long CrossFit Metcon",
+    hasStrength: false, metconKey: "thu",
+    warmup: [
+      "Row/bike 5 min easy",
+      "2 rounds: 10 inchworms, 10 air squats, 10 push-ups, 5 burpees",
+      "Rehearse today's metcon movements at light load",
+    ],
+    cooldown: ["Walk 5 min", "Foam roll quads/glutes/back — 5 min", "Box breathing (4-4-4-4) — 2 min"],
+  },
+  {
+    key: "fri", dayIndex: 5, title: "Long Steady — Run, Row, or Bike",
+    hasStrength: false, metconKey: "fri",
+    warmup: [
+      "Walk 3 min OR row easy 3 min",
+      "1 round: 10 leg swings per side, 10 walking lunges, 10 A-skips",
+      "2 x 20s strides @ 70% (if running)",
+    ],
+    cooldown: ["Walk 5 min", "Calf + hamstring stretch — 60s each", "Figure-4 stretch — 60s per side"],
+  },
+  {
+    key: "sat", dayIndex: 6, title: "Chipper / Mixed-Modal Grinder",
+    hasStrength: false, metconKey: "sat",
+    warmup: [
+      "500m row easy",
+      "2 rounds: 10 air squats, 10 push-ups, 10 sit-ups, 10 jumping jacks",
+      "Practice each chipper movement at low volume",
+    ],
+    cooldown: ["Walk 10 min", "Full-body foam roll — 8-10 min", "Legs-up-the-wall or breathwork — 5 min"],
+  },
+  {
+    key: "sun", dayIndex: 0, title: "Sunday Prep — Mobility + Easy Aerobic",
+    hasStrength: false, metconKey: "sun",
+    warmup: ["Easy walk or bike 3-5 min"],
+    cooldown: [],
+  },
+];
+
+const CYCLE_DAYS = 42; // 6 weeks
+
+function getCycleContext() {
+  if (!state.profile || !state.profile.cycleStart) return null;
+  const start = new Date(state.profile.cycleStart + "T00:00:00");
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  start.setHours(0, 0, 0, 0);
+  const daysElapsed = Math.floor((today - start) / 86400000);
+  if (daysElapsed < 0) return null;
+  const cycleNum = Math.floor(daysElapsed / CYCLE_DAYS) + 1;
+  const dayInCycle = daysElapsed % CYCLE_DAYS;
+  const week = Math.floor(dayInCycle / 7) + 1;
+  const dayOfWeek = today.getDay();
+  const template = CYCLE.find(d => d.dayIndex === dayOfWeek);
+  return { cycleNum, week, dayOfWeek, template, daysElapsed };
+}
+
+// Compute A (primary work) and B (secondary metcon, only if strength day) for today.
+function getProgrammedWorkout(ctx) {
+  const { cycleNum, week, template } = ctx;
+  const rot = STRENGTH_ROTATIONS[(cycleNum - 1) % STRENGTH_ROTATIONS.length];
+  const metcon = METCONS[template.metconKey][week - 1];
+
+  if (template.hasStrength) {
+    const lift = rot[template.strengthKey];
+    const scheme = STRENGTH_WEEKS[lift.type || "grind"];
+    const sw = scheme[week];
+    let line = lift.name + " — " + sw.scheme + " @ " + sw.pct + "%";
+    if (lift.basis) {
+      const pr = getProfilePR(lift.basis);
+      if (pr) {
+        const wt = Math.round((sw.pct / 100 * pr) / 5) * 5;
+        line += " (" + wt + " lb)";
+      } else {
+        line += " (set PR in the PRs tab to auto-scale)";
+      }
+    }
+    if (sw.note) line += "\n" + sw.note;
+    if (lift.note) line += "\n" + lift.note;
+    line += "\nRest 2-3 min between sets.";
+    return { A: line, B: metcon };
+  }
+  return { A: metcon, B: null };
+}
+
+// ============================================================
+// SCALING / GENERATOR
+// ============================================================
+function getProfilePR(basis) {
+  if (!state.profile || !state.profile.prs) return null;
+  return state.profile.prs[basis] || null;
+}
+
+function scaleWeight(scale, gender) {
+  if (!scale) return null;
+  const rx = gender === "F" ? scale.rxF : scale.rxM;
+  const pr = getProfilePR(scale.basis);
+  if (!pr || !scale.pct) return rx ? rx + " lb" : null;
+  const computed = Math.round((scale.pct * pr) / 5) * 5; // round to nearest 5
+  if (rx === 0 || rx == null) return computed + " lb";
+  // if computed > rx, suggest Rx (don't go heavier than canonical Rx)
+  const suggested = Math.min(computed, rx);
+  if (suggested >= rx) return rx + " lb (Rx)";
+  return suggested + " lb (scaled from Rx " + rx + ")";
+}
+
+function buildDescription(wod, gender) {
+  let desc = wod.description;
+  if (wod.scaling) {
+    for (const key in wod.scaling) {
+      const val = scaleWeight(wod.scaling[key], gender);
+      desc = desc.replace("{" + key + "}", val || "scaled");
+    }
+  }
+  return desc;
+}
+
+function hasRequiredEquipment(wod, equipment) {
+  if (!wod.equipment || wod.equipment.length === 0) return true;
+  return wod.equipment.every(key => equipment[key]);
+}
+
+function recentlyDone(wodId, days) {
+  const cutoff = Date.now() - days * 86400000;
+  return state.history.some(h => h.wodId === wodId && new Date(h.date).getTime() >= cutoff);
+}
+
+function generateWod(focus, timeMin) {
+  const profile = state.profile;
+  if (!profile) return null;
+
+  // 1. Filter by focus
+  let candidates = WODS.filter(w => w.focus === focus);
+
+  // 2. Filter by equipment
+  candidates = candidates.filter(w => hasRequiredEquipment(w, profile.equipment));
+
+  // 3. Filter by time fit (allow ±50% slack)
+  const lo = timeMin * 0.5;
+  const hi = timeMin * 1.5;
+  let timeFit = candidates.filter(w => w.timeMax >= lo && w.timeMin <= hi);
+  if (timeFit.length > 0) candidates = timeFit;
+
+  // 4. Avoid recent (last 14 days), then last 7, then last 3
+  for (const days of [14, 7, 3]) {
+    const filtered = candidates.filter(w => !recentlyDone(w.id, days));
+    if (filtered.length >= 3) { candidates = filtered; break; }
+  }
+
+  if (candidates.length === 0) return null;
+  const pick = candidates[Math.floor(Math.random() * candidates.length)];
+
+  return {
+    id: pick.id,
+    name: pick.name,
+    category: pick.category,
+    focus: pick.focus,
+    description: buildDescription(pick, profile.gender),
+    notes: pick.notes,
+    resultType: pick.resultType,
+  };
+}
+
+// ============================================================
+// UI HELPERS
+// ============================================================
+function el(tag, attrs, children) {
+  const e = document.createElement(tag);
+  if (attrs) for (const k in attrs) {
+    if (k === "class") e.className = attrs[k];
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2).toLowerCase(), attrs[k]);
+    else if (k === "value") e.value = attrs[k];
+    else if (k === "checked") e.checked = attrs[k];
+    else if (k === "html") e.innerHTML = attrs[k];
+    else e.setAttribute(k, attrs[k]);
+  }
+  if (children) {
+    (Array.isArray(children) ? children : [children]).forEach(c => {
+      if (c == null || c === false) return;
+      if (typeof c === "string" || typeof c === "number") e.appendChild(document.createTextNode(c));
+      else e.appendChild(c);
+    });
+  }
+  return e;
+}
+
+function setView(v) { state.view = v; render(); }
+
+function todayISO() { return new Date().toISOString().slice(0, 10); }
+
+// ============================================================
+// RENDER: SETUP
+// ============================================================
+function renderSetup() {
+  const setup = state._setup || {
+    step: 1,
+    gender: "M",
+    equipment: { barbell: true, plates: true, rack: true, db: true, kb: true, platform: true, pullupBar: false, rings: false, rower: false, bike: false, jumpRope: true, run: true, box: false, wallBall: false },
+    prs: {},
+  };
+  state._setup = setup;
+
+  const card = el("div", { class: "card p-6 max-w-md mx-auto mt-6" });
+
+  if (setup.step === 1) {
+    card.appendChild(el("h2", { class: "text-2xl font-bold mb-1" }, "Welcome to Rise &amp; Grind"));
+    card.appendChild(el("p", { class: "text-slate-400 mb-6" }, "Let's set up your gym in 3 quick steps."));
+    card.appendChild(el("div", { class: "mb-6" }, [
+      el("label", { class: "block text-sm font-semibold mb-2 text-slate-300" }, "Gender (for Rx weight defaults)"),
+      el("div", { class: "flex gap-2" }, ["M", "F"].map(g =>
+        el("button", { class: "pill flex-1 " + (setup.gender === g ? "active" : ""), onclick: () => { setup.gender = g; render(); } }, g === "M" ? "Male" : "Female")
+      )),
+    ]));
+    card.appendChild(el("button", { class: "btn-primary w-full", onclick: () => { setup.step = 2; render(); } }, "Next: Equipment"));
+  }
+
+  else if (setup.step === 2) {
+    card.appendChild(el("h2", { class: "text-2xl font-bold mb-1" }, "Your Equipment"));
+    card.appendChild(el("p", { class: "text-slate-400 mb-6" }, "Toggle what you have. WODs will be filtered to match."));
+
+    const equipList = [
+      ["barbell", "Barbell + plates"],
+      ["rack", "Squat rack"],
+      ["platform", "Lifting platform"],
+      ["db", "Dumbbells"],
+      ["kb", "Kettlebells"],
+      ["pullupBar", "Pull-up bar"],
+      ["rings", "Gymnastic rings"],
+      ["rower", "Rower"],
+      ["bike", "Air bike"],
+      ["jumpRope", "Jump rope"],
+      ["run", "Space to run"],
+      ["box", "Plyo box"],
+      ["wallBall", "Wall ball"],
+    ];
+    const grid = el("div", { class: "grid grid-cols-2 gap-2 mb-6" });
+    equipList.forEach(([key, label]) => {
+      const on = !!setup.equipment[key];
+      grid.appendChild(el("button", {
+        class: "pill " + (on ? "active" : ""),
+        onclick: () => { setup.equipment[key] = !on; render(); }
+      }, label));
+    });
+    card.appendChild(grid);
+
+    const navRow = el("div", { class: "flex gap-2" });
+    navRow.appendChild(el("button", { class: "btn-ghost flex-1", onclick: () => { setup.step = 1; render(); } }, "Back"));
+    navRow.appendChild(el("button", { class: "btn-primary flex-1", onclick: () => { setup.step = 3; render(); } }, "Next: PRs"));
+    card.appendChild(navRow);
+  }
+
+  else if (setup.step === 3) {
+    card.appendChild(el("h2", { class: "text-2xl font-bold mb-1" }, "Your Numbers"));
+    card.appendChild(el("p", { class: "text-slate-400 mb-6" }, "Enter what you know. Leave blank if unsure — we'll fall back to Rx."));
+
+    const prFields = [
+      ["backSquat", "Back Squat 1RM"],
+      ["frontSquat", "Front Squat 1RM"],
+      ["deadlift", "Deadlift 1RM"],
+      ["pressStrict", "Strict Press 1RM"],
+      ["pushPress", "Push Press 1RM"],
+      ["bench", "Bench Press 1RM"],
+      ["clean", "Clean 1RM"],
+      ["snatch", "Snatch 1RM"],
+    ];
+    const grid = el("div", { class: "space-y-3 mb-6" });
+    prFields.forEach(([key, label]) => {
+      grid.appendChild(el("div", { class: "flex items-center gap-3" }, [
+        el("label", { class: "text-sm text-slate-300 flex-1" }, label),
+        el("input", {
+          type: "number", placeholder: "lb",
+          class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-24 text-right text-slate-100",
+          value: setup.prs[key] || "",
+          oninput: (e) => { setup.prs[key] = e.target.value ? parseInt(e.target.value, 10) : null; }
+        }),
+      ]));
+    });
+    card.appendChild(grid);
+
+    const navRow = el("div", { class: "flex gap-2" });
+    navRow.appendChild(el("button", { class: "btn-ghost flex-1", onclick: () => { setup.step = 2; render(); } }, "Back"));
+    navRow.appendChild(el("button", { class: "btn-primary flex-1", onclick: finishSetup }, "Get Started"));
+    card.appendChild(navRow);
+  }
+
+  return card;
+}
+
+function finishSetup() {
+  const s = state._setup;
+  state.profile = { gender: s.gender, equipment: s.equipment, prs: s.prs };
+  state.history = [];
+  saveState();
+  state.view = "today";
+  state._setup = null;
+  render();
+}
+
+// ============================================================
+// RENDER: TODAY
+// ============================================================
+function getMode() {
+  if (state.mode === "freestyle") return "freestyle";
+  return (state.profile && state.profile.cycleStart) ? "program" : "freestyle";
+}
+
+function renderToday() {
+  // Force program view — freestyle is retired from the Today flow.
+  state.mode = "program";
+  if (state.profile && !state.profile.cycleStart) {
+    state.profile.cycleStart = todayISO();
+    saveState();
+  }
+  const ctx = getCycleContext();
+  const wrap = el("div", { class: "max-w-md mx-auto p-4 space-y-4" });
+
+  // Header
+  wrap.appendChild(el("div", { class: "flex items-baseline justify-between" }, [
+    el("h1", { class: "text-3xl font-black tracking-tight" }, "Today"),
+    el("span", { class: "text-sm text-slate-500" }, new Date().toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })),
+  ]));
+
+  if (ctx) {
+    wrap.appendChild(renderProgrammedDay(ctx));
+    return wrap;
+  }
+
+  // Fallback (should never hit — profile missing, but init should've routed to Setup)
+  wrap.appendChild(el("div", { class: "card p-6 text-center text-slate-400" },
+    "Something's off — head to Settings and check your profile."));
+  return wrap;
+
+  // Freestyle body retained below but unreachable — kept for possible future re-use.
+  const inputsCard = el("div", { class: "card p-4 space-y-4" });
+
+  // Focus
+  inputsCard.appendChild(el("div", {}, [
+    el("div", { class: "text-xs uppercase tracking-wider text-slate-400 mb-2 font-semibold" }, "Focus"),
+    el("div", { class: "flex flex-wrap gap-2" },
+      [["strength", "Strength"], ["metcon", "Metcon"], ["skill", "Skill"], ["sunday", "Sunday Prep"]].map(([key, label]) =>
+        el("button", {
+          class: "pill " + (state.inputs.focus === key ? "active" : ""),
+          onclick: () => { state.inputs.focus = key; render(); }
+        }, label))
+    ),
+  ]));
+
+  // Time
+  inputsCard.appendChild(el("div", {}, [
+    el("div", { class: "text-xs uppercase tracking-wider text-slate-400 mb-2 font-semibold" }, "Time available"),
+    el("div", { class: "flex gap-2" },
+      [15, 30, 45, 60].map(t =>
+        el("button", {
+          class: "pill flex-1 " + (state.inputs.time === t ? "active" : ""),
+          onclick: () => { state.inputs.time = t; render(); }
+        }, t + " min"))
+    ),
+  ]));
+
+  // Energy
+  inputsCard.appendChild(el("div", {}, [
+    el("div", { class: "text-xs uppercase tracking-wider text-slate-400 mb-2 font-semibold" }, "Energy (1=trashed, 5=fresh)"),
+    el("div", { class: "flex gap-2" },
+      [1, 2, 3, 4, 5].map(n =>
+        el("button", {
+          class: "pill flex-1 " + (state.inputs.energy === n ? "active" : ""),
+          onclick: () => { state.inputs.energy = n; render(); }
+        }, String(n)))
+    ),
+  ]));
+
+  // Generate
+  inputsCard.appendChild(el("button", {
+    class: "btn-primary w-full",
+    onclick: () => {
+      const wod = generateWod(state.inputs.focus, state.inputs.time);
+      if (!wod) {
+        alert("No matching WOD found. Try different focus/time, or enable more equipment in Settings.");
+        return;
+      }
+      state.currentWod = wod;
+      render();
+    }
+  }, state.currentWod ? "Generate Different WOD" : "Generate WOD"));
+
+  wrap.appendChild(inputsCard);
+
+  // Current WOD
+  if (state.currentWod) {
+    const w = state.currentWod;
+    const wodCard = el("div", { class: "card p-5 border-orange-700/40" });
+    wodCard.appendChild(el("div", { class: "flex items-center justify-between mb-2" }, [
+      el("div", { class: "text-xs uppercase tracking-wider text-orange-400 font-bold" }, w.category.toUpperCase()),
+      el("button", { class: "text-xs text-slate-500 hover:text-slate-300", onclick: () => { state.currentWod = null; render(); } }, "Clear"),
+    ]));
+    wodCard.appendChild(el("h2", { class: "text-2xl font-black mb-3" }, w.name));
+    wodCard.appendChild(el("div", { class: "wod-text text-slate-200 mb-4" }, w.description));
+    if (w.notes) {
+      wodCard.appendChild(el("div", { class: "text-sm text-slate-400 italic border-t border-slate-700 pt-3" }, "Coach notes: " + w.notes));
+    }
+    wrap.appendChild(wodCard);
+
+    // Log result
+    wrap.appendChild(renderLogForm(w));
+  }
+
+  return wrap;
+}
+
+function sectionCard(title, colorClass, items) {
+  const card = el("div", { class: "card p-4" });
+  card.appendChild(el("div", { class: "text-xs uppercase tracking-wider font-bold mb-2 " + colorClass }, title));
+  const list = el("ul", { class: "space-y-1.5 text-slate-200 text-sm" });
+  items.forEach(t => list.appendChild(el("li", { class: "flex gap-2" }, [
+    el("span", { class: "text-slate-600 shrink-0" }, "•"),
+    el("span", { class: "flex-1" }, t),
+  ])));
+  card.appendChild(list);
+  return card;
+}
+
+function renderProgrammedDay(ctx) {
+  const wrap = el("div", { class: "space-y-4" });
+  const { cycleNum, week, template } = ctx;
+  const workout = getProgrammedWorkout(ctx);
+  const isDeload = week === 6;
+
+  // Cycle status
+  const status = el("div", { class: "card p-3" });
+  status.appendChild(el("div", { class: "text-xs uppercase tracking-wider text-slate-500 font-bold" },
+    "Cycle " + cycleNum + " · Week " + week + " of 6" + (isDeload ? " (Deload)" : "")));
+  status.appendChild(el("div", { class: "font-bold text-slate-100 mt-1" }, template.title));
+  wrap.appendChild(status);
+
+  // Warmup
+  if (template.warmup && template.warmup.length) {
+    wrap.appendChild(sectionCard("Warm-up", "text-blue-400", template.warmup));
+  }
+
+  // Primary work
+  const primary = el("div", { class: "card p-5 border-orange-700/40" });
+  primary.appendChild(el("div", { class: "text-xs uppercase tracking-wider text-orange-400 font-bold mb-3" }, "Workout"));
+  primary.appendChild(el("div", { class: "wod-text text-slate-100 font-semibold" }, (workout.B ? "A. " : "") + workout.A));
+  if (workout.B) {
+    primary.appendChild(el("div", { class: "h-px bg-slate-700 my-3" }));
+    primary.appendChild(el("div", { class: "wod-text text-slate-100 font-semibold" }, "B. " + workout.B));
+  }
+  wrap.appendChild(primary);
+
+  // Cooldown
+  if (template.cooldown && template.cooldown.length) {
+    wrap.appendChild(sectionCard("Cool-down", "text-emerald-400", template.cooldown));
+  }
+
+  // Log form
+  wrap.appendChild(renderProgramLogForm(ctx));
+
+  return wrap;
+}
+
+function renderProgramLogForm(ctx) {
+  const card = el("div", { class: "card p-4 space-y-3" });
+  card.appendChild(el("h3", { class: "text-lg font-bold" }, "Log workout"));
+
+  const fields = { result: "", notes: "" };
+  card.appendChild(el("textarea", {
+    placeholder: "Results (e.g. 245x5, 9:14 AMRAP, 5x400 @ 1:38)",
+    rows: "2",
+    class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-full text-slate-100 resize-none",
+    oninput: (e) => fields.result = e.target.value
+  }));
+  card.appendChild(el("textarea", {
+    placeholder: "Notes (felt strong, scaled X, weather, etc.)",
+    rows: "2",
+    class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-full text-slate-100 resize-none",
+    oninput: (e) => fields.notes = e.target.value
+  }));
+  card.appendChild(el("button", {
+    class: "btn-primary w-full",
+    onclick: () => {
+      if (!fields.result.trim() && !fields.notes.trim()) {
+        if (!confirm("Log with no result or notes?")) return;
+      }
+      const { cycleNum, week, template } = ctx;
+      const workout = getProgrammedWorkout(ctx);
+      state.history.unshift({
+        id: "h_" + Date.now(),
+        date: todayISO(),
+        wodId: "program_" + template.key + "_c" + cycleNum + "w" + week,
+        wodName: "C" + cycleNum + " W" + week + " · " + template.title,
+        description: (workout.B ? "A. " : "") + workout.A + (workout.B ? "\n\nB. " + workout.B : ""),
+        focus: "program",
+        result: fields.result.trim() || "completed",
+        notes: fields.notes.trim(),
+        programmed: true,
+      });
+      saveState();
+      render();
+      window.scrollTo(0, 0);
+    }
+  }, "Save & Done"));
+  return card;
+}
+
+function renderLogForm(wod) {
+  const card = el("div", { class: "card p-4 space-y-3" });
+  card.appendChild(el("h3", { class: "text-lg font-bold" }, "Log result"));
+
+  const fields = { result: "", notes: "" };
+  const placeholder = ({ time: "Time (e.g. 8:42)", rounds: "Rounds + reps (e.g. 14 + 7)", weight: "Top weight (e.g. 245 lb)", distance: "Distance/cals (e.g. 7200m)", quality: "How it felt (e.g. solid)" })[wod.resultType] || "Result";
+
+  card.appendChild(el("input", {
+    type: "text", placeholder,
+    class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-full text-slate-100",
+    oninput: (e) => fields.result = e.target.value
+  }));
+  card.appendChild(el("textarea", {
+    placeholder: "Notes (felt strong, scaled X, etc.)", rows: "2",
+    class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-full text-slate-100 resize-none",
+    oninput: (e) => fields.notes = e.target.value
+  }));
+  card.appendChild(el("button", {
+    class: "btn-primary w-full",
+    onclick: () => {
+      if (!fields.result.trim()) { alert("Add a result first."); return; }
+      state.history.unshift({
+        id: "h_" + Date.now(),
+        date: todayISO(),
+        wodId: wod.id,
+        wodName: wod.name,
+        description: wod.description,
+        focus: wod.focus,
+        result: fields.result.trim(),
+        notes: fields.notes.trim(),
+      });
+      saveState();
+      state.currentWod = null;
+      render();
+      window.scrollTo(0, 0);
+    }
+  }, "Save & Done"));
+  return card;
+}
+
+// ============================================================
+// RENDER: HISTORY
+// ============================================================
+function renderHistory() {
+  const wrap = el("div", { class: "max-w-md mx-auto p-4 space-y-3" });
+  wrap.appendChild(el("h1", { class: "text-3xl font-black tracking-tight mb-4" }, "History"));
+
+  if (state.history.length === 0) {
+    wrap.appendChild(el("div", { class: "card p-6 text-center text-slate-400" }, "No workouts logged yet. Get after it."));
+    return wrap;
+  }
+
+  state.history.forEach(h => {
+    const card = el("div", { class: "card p-4" });
+    card.appendChild(el("div", { class: "flex justify-between items-baseline mb-1" }, [
+      el("div", { class: "font-bold" }, h.wodName),
+      el("div", { class: "text-xs text-slate-500" }, h.date),
+    ]));
+    card.appendChild(el("div", { class: "text-sm text-orange-400 font-semibold mb-2" }, "Result: " + h.result));
+    if (h.notes) card.appendChild(el("div", { class: "text-sm text-slate-400 italic" }, h.notes));
+    card.appendChild(el("button", {
+      class: "text-xs text-slate-600 hover:text-red-400 mt-2",
+      onclick: () => {
+        if (!confirm("Delete this entry?")) return;
+        state.history = state.history.filter(e => e.id !== h.id);
+        saveState();
+        render();
+      }
+    }, "delete"));
+    wrap.appendChild(card);
+  });
+
+  return wrap;
+}
+
+// ============================================================
+// RENDER: PRs
+// ============================================================
+function renderPRs() {
+  const wrap = el("div", { class: "max-w-md mx-auto p-4 space-y-3" });
+  wrap.appendChild(el("h1", { class: "text-3xl font-black tracking-tight mb-4" }, "PRs"));
+  wrap.appendChild(el("p", { class: "text-slate-400 text-sm -mt-2 mb-4" }, "Used to scale WOD weights. Update as you set new bests."));
+
+  const fields = [
+    ["backSquat", "Back Squat"],
+    ["frontSquat", "Front Squat"],
+    ["deadlift", "Deadlift"],
+    ["pressStrict", "Strict Press"],
+    ["pushPress", "Push Press"],
+    ["bench", "Bench Press"],
+    ["clean", "Clean"],
+    ["snatch", "Snatch"],
+  ];
+
+  const card = el("div", { class: "card p-4 space-y-3" });
+  fields.forEach(([key, label]) => {
+    card.appendChild(el("div", { class: "flex items-center gap-3" }, [
+      el("label", { class: "text-sm text-slate-300 flex-1" }, label),
+      el("input", {
+        type: "number", placeholder: "lb",
+        class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-24 text-right text-slate-100",
+        value: state.profile.prs[key] || "",
+        onchange: (e) => {
+          const v = e.target.value ? parseInt(e.target.value, 10) : null;
+          state.profile.prs[key] = v;
+          saveState();
+        }
+      }),
+    ]));
+  });
+  wrap.appendChild(card);
+
+  return wrap;
+}
+
+// ============================================================
+// RENDER: SETTINGS
+// ============================================================
+function renderSettings() {
+  const wrap = el("div", { class: "max-w-md mx-auto p-4 space-y-4" });
+  wrap.appendChild(el("h1", { class: "text-3xl font-black tracking-tight mb-4" }, "Settings"));
+
+  // Equipment
+  const equipCard = el("div", { class: "card p-4" });
+  equipCard.appendChild(el("h3", { class: "text-lg font-bold mb-3" }, "Equipment"));
+  const equipList = [
+    ["barbell", "Barbell"], ["rack", "Squat rack"], ["platform", "Platform"],
+    ["db", "Dumbbells"], ["kb", "Kettlebells"], ["pullupBar", "Pull-up bar"],
+    ["rings", "Rings"], ["rower", "Rower"], ["bike", "Air bike"],
+    ["jumpRope", "Jump rope"], ["run", "Run space"], ["box", "Plyo box"], ["wallBall", "Wall ball"],
+  ];
+  const grid = el("div", { class: "grid grid-cols-2 gap-2" });
+  equipList.forEach(([key, label]) => {
+    const on = !!state.profile.equipment[key];
+    grid.appendChild(el("button", {
+      class: "pill " + (on ? "active" : ""),
+      onclick: () => {
+        state.profile.equipment[key] = !on;
+        saveState();
+        render();
+      }
+    }, label));
+  });
+  equipCard.appendChild(grid);
+  wrap.appendChild(equipCard);
+
+  // Gender
+  const genderCard = el("div", { class: "card p-4" });
+  genderCard.appendChild(el("h3", { class: "text-lg font-bold mb-3" }, "Rx defaults"));
+  const row = el("div", { class: "flex gap-2" });
+  ["M", "F"].forEach(g => {
+    row.appendChild(el("button", {
+      class: "pill flex-1 " + (state.profile.gender === g ? "active" : ""),
+      onclick: () => { state.profile.gender = g; saveState(); render(); }
+    }, g === "M" ? "Male Rx" : "Female Rx"));
+  });
+  genderCard.appendChild(row);
+  wrap.appendChild(genderCard);
+
+  // Program cycle
+  const cycleCard = el("div", { class: "card p-4" });
+  cycleCard.appendChild(el("h3", { class: "text-lg font-bold mb-1" }, "Program cycle"));
+  cycleCard.appendChild(el("p", { class: "text-slate-400 text-sm mb-3" }, "6-day hybrid template · 6-week block · deload wk 6 · 6 strength rotations before repeat (Back Sq → Front Sq → DL → Power Clean → Squat Clean → Snatch on Mon; Strict → Push Press → Jerk cycled on Wed)."));
+  const cs = state.profile.cycleStart;
+  if (cs) {
+    const ctx = getCycleContext();
+    cycleCard.appendChild(el("div", { class: "text-sm text-slate-300 mb-3" }, ctx
+      ? "Cycle " + ctx.cycleNum + " · Week " + ctx.week + " of 6" + (ctx.week === 6 ? " (Deload)" : "") + " · Started " + cs
+      : "Program starts " + cs));
+    cycleCard.appendChild(el("button", {
+      class: "btn-ghost w-full",
+      onclick: () => {
+        if (!confirm("Restart the cycle from today? Your workout history is kept.")) return;
+        state.profile.cycleStart = todayISO();
+        state.mode = "program";
+        saveState();
+        render();
+      }
+    }, "Restart cycle from today"));
+  } else {
+    cycleCard.appendChild(el("button", {
+      class: "btn-primary w-full",
+      onclick: () => {
+        state.profile.cycleStart = todayISO();
+        state.mode = "program";
+        saveState();
+        state.view = "today";
+        render();
+      }
+    }, "Start program today"));
+  }
+  wrap.appendChild(cycleCard);
+
+  // Reset
+  const resetCard = el("div", { class: "card p-4" });
+  resetCard.appendChild(el("h3", { class: "text-lg font-bold mb-3 text-red-400" }, "Danger zone"));
+  resetCard.appendChild(el("button", {
+    class: "btn-ghost w-full",
+    onclick: () => {
+      if (!confirm("Wipe all data and start over? Cannot be undone.")) return;
+      localStorage.removeItem(STORAGE_KEY);
+      state.profile = null;
+      state.history = [];
+      state.currentWod = null;
+      state.view = "setup";
+      render();
+    }
+  }, "Reset all data"));
+  wrap.appendChild(resetCard);
+
+  // About
+  wrap.appendChild(el("div", { class: "text-center text-xs text-slate-600 pt-4" }, "Rise &amp; Grind v1 — today's workout, one screen · 100% offline"));
+
+  return wrap;
+}
+
+// ============================================================
+// RENDER: NAV BAR
+// ============================================================
+function renderNav() {
+  const nav = el("nav", { class: "fixed bottom-0 inset-x-0 bg-slate-900/95 backdrop-blur border-t border-slate-800 px-2 py-2 flex" });
+  const items = [
+    ["today", "Today", "M3 12l9-9 9 9M5 10v10h14V10"],
+    ["history", "History", "M12 8v4l3 3M21 12a9 9 0 11-18 0 9 9 0 0118 0z"],
+    ["prs", "PRs", "M3 17l6-6 4 4 8-8"],
+    ["settings", "Settings", "M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065zM15 12a3 3 0 11-6 0 3 3 0 016 0z"],
+  ];
+  items.forEach(([key, label, path]) => {
+    const active = state.view === key;
+    const btn = el("button", {
+      class: "flex-1 flex flex-col items-center gap-1 py-1 " + (active ? "text-orange-500" : "text-slate-500"),
+      onclick: () => setView(key),
+    });
+    btn.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg><span class="text-[11px] font-semibold">${label}</span>`;
+    nav.appendChild(btn);
+  });
+  return nav;
+}
+
+// ============================================================
+// RENDER ROOT
+// ============================================================
+function render() {
+  const root = document.getElementById("app");
+  root.innerHTML = "";
+  let view;
+  if (state.view === "setup") view = renderSetup();
+  else if (state.view === "today") view = renderToday();
+  else if (state.view === "history") view = renderHistory();
+  else if (state.view === "prs") view = renderPRs();
+  else if (state.view === "settings") view = renderSettings();
+  root.appendChild(view);
+  if (state.view !== "setup") root.appendChild(renderNav());
+}
+
+// ============================================================
+// INIT
+// ============================================================
+(function init() {
+  const saved = loadState();
+  if (saved && saved.profile) {
+    state.profile = saved.profile;
+    state.history = saved.history || [];
+    state.view = "today";
+  } else {
+    state.view = "setup";
+  }
+  render();
+})();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>
