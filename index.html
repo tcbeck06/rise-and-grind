@@ -87,13 +87,16 @@ const STRENGTH_ROTATIONS = [
     wedLift: { name: "Push Jerk", basis: "pushPress", type: "grind",
                note: "Jerk sits ~105-110% of push press. Start conservative — bar path stays crisp before load." } },
   { monLift: { name: "Power Clean", basis: "clean", type: "oly",
-               note: "Full extension, catch high, reset every rep." },
+               note: "Full extension, catch high, reset every rep.",
+               then: { name: "Back Squat", basis: "backSquat", scheme: "4x6" } },
     wedLift: { name: "Strict Press", basis: "pressStrict", type: "grind" } },
   { monLift: { name: "Squat Clean", basis: "clean", type: "oly",
-               note: "Full clean — receive in the bottom of a front squat. Stand up before the next rep." },
+               note: "Full clean — receive in the bottom of a front squat. Stand up before the next rep.",
+               then: { name: "Front Squat", basis: "frontSquat", scheme: "4x6" } },
     wedLift: { name: "Push Press", basis: "pushPress", type: "grind" } },
   { monLift: { name: "Snatch", basis: "snatch", type: "oly",
-               note: "Power or squat snatch — your call. Priority is bar path, not load." },
+               note: "Power or squat snatch — your call. Priority is bar path, not load.",
+               then: { name: "Deadlift", basis: "deadlift", scheme: "4x6" } },
     wedLift: { name: "Push Jerk", basis: "pushPress", type: "grind",
                note: "Jerk sits ~105-110% of push press." } },
 ];
@@ -121,27 +124,27 @@ const STRENGTH_WEEKS = {
 // Weekly metcon rotations — 6 unique per slot per cycle
 const METCONS = {
   mon: [
-    "8-min AMRAP:\n• 10 DB Thrusters (2x40 lb)\n• 12 KB Swings\n• 12 Alternating Reverse Lunges",
-    "10-min AMRAP:\n• 15 KB Swings\n• 10 Burpees\n• 15 Air Squats",
-    "5 rounds for time (cap 12 min):\n• 200m Run\n• 15 DB Snatches (45 lb, alternating)\n• 10 Push-ups",
-    "12-min AMRAP:\n• 8 Goblet Squats (heavy KB)\n• 8 DB Push Press (2x40 lb)\n• 8 V-Ups",
-    "4 rounds for time:\n• 30 Double-unders (or 60 singles)\n• 15 DB Thrusters (2x35 lb)\n• 10 KB Swings",
-    "Deload — 6-min AMRAP at easy pace:\n• 8 DB Thrusters (2x30 lb)\n• 10 KB Swings (light)\n• 10 Air Squats",
+    "12-min AMRAP:\n• 10 DB Push Press (2x35)\n• 10 Inverted Rows (bar set low)\n• 20 Double-unders (or 40 singles)",
+    "5 rounds for time (cap 12 min):\n• 10 DB Floor Press (2x45)\n• 8 Bent-Over Row ({pushPress@50|95})\n• 12 Sit-ups",
+    "10-min AMRAP:\n• 6 Renegade Rows per side (2x30)\n• 10 Push-ups\n• 30s Hollow Hold",
+    "For time (cap 10 min):\n• 50 Double-unders\n• 30 DB Push Press (2x35)\n• 30 Inverted Rows\n• 50 Double-unders",
+    "12-min EMOM:\n• Min 1: 10 DB Push Press (2x40)\n• Min 2: 10 Inverted Rows\n• Min 3: 12 Burpees",
+    "Deload — 8-min AMRAP, easy:\n• 8 DB Push Press (2x25)\n• 8 Inverted Rows (shallow angle)\n• 10 Sit-ups",
   ],
   wed: [
-    "3 rounds for time (~9 min target):\n• 15 KB Swings\n• 10 Push-ups\n• 8 Inverted Rows (barbell in rack, set at hip height)",
-    "10-min AMRAP:\n• 10 DB Bent-Over Rows (5 per arm, 45 lb)\n• 10 Push-ups\n• 15 Sit-ups",
-    "5 rounds for time:\n• 12 DB Push Press (2x35 lb)\n• 8 Renegade Rows (2x30 lb, alternating)\n• 200m Run",
-    "4 rounds for time:\n• 15 KB Swings\n• 12 Push-ups\n• 6 Inverted Rows",
-    "12-min EMOM (rotate):\n• Min 1: 10 Burpees\n• Min 2: 12 KB Swings\n• Min 3: 30s Hollow Hold",
-    "Deload — 3 rounds for quality (no clock):\n• 10 KB Swings (light)\n• 8 Push-ups\n• 6 Inverted Rows",
+    "3 rounds for time (~9 min target):\n• 15 KB Swings\n• 12 Alternating Reverse Lunges\n• 9 Burpees",
+    "10-min AMRAP:\n• 10 Goblet Squats (heavy KB)\n• 15 KB Swings\n• 200m Run",
+    "5 rounds for time (cap 14 min):\n• 10 DB Front Squats (2x40)\n• 15 KB Swings\n• 200m Run",
+    "4 rounds for time:\n• 20 Walking Lunge steps (2x30)\n• 15 KB Swings\n• 10 Burpees",
+    "12-min EMOM:\n• Min 1: 15 KB Swings\n• Min 2: 12 Goblet Squats\n• Min 3: 40 Double-unders",
+    "Deload — 3 rounds for quality (no clock):\n• 10 Air Squats\n• 10 KB Swings (light)\n• 200m easy jog",
   ],
   thu: [
-    "HELEN variant — 3 rounds for time:\n• 400m Run\n• 21 KB Swings\n• 12 Inverted Rows\n\nTarget: sub 12:00",
-    "21-15-9 for time:\n• DB Thrusters (2x35 lb)\n• KB Swings\n• Sit-ups\n\nTarget: 8-14 min",
-    "NANCY — 5 rounds for time:\n• 400m Run\n• 15 Overhead Squats (95/65 lb — ~50% of snatch)\n\nTarget: 15-22 min",
-    "CHIEF — 5 x 3-min AMRAP (rest 1 min between):\n• 3 Power Cleans (135 lb, ~65% of clean 1RM)\n• 6 Push-ups\n• 9 Air Squats\n\nScore = total rounds across all 5",
-    "DT-style — 5 rounds for time:\n• 12 Deadlifts (155 lb, ~65% of DL 1RM)\n• 9 Hang Power Cleans (same bar)\n• 6 Push Jerks (same bar)\n\nTarget: 12-18 min",
+    "HELEN variant — 3 rounds for time:\n• 400m Run\n• 21 KB Swings\n• 12 Inverted Rows (bar set low)\n\nTarget: sub 12:00",
+    "21-15-9 for time:\n• DB Thrusters (2x35)\n• Inverted Rows\n• Burpees\n\nTarget: 9-15 min",
+    "NANCY — 5 rounds for time:\n• 400m Run\n• 15 Overhead Squats ({snatch@50|95})\n\nTarget: 15-22 min",
+    "CHIEF — 5 x 3-min AMRAP (rest 1 min between):\n• 3 Power Cleans ({clean@65|135})\n• 6 Push-ups\n• 9 Air Squats\n\nScore = total rounds across all 5",
+    "DT — 5 rounds for time:\n• 12 Deadlifts ({pushPress@70|155})\n• 9 Hang Power Cleans (same bar)\n• 6 Push Jerks (same bar)\n\nThe jerk sets the weight, not the deadlift.\nTarget: 12-18 min",
     "Deload — 15-min AMRAP at steady conversational pace:\n• 8 Air Squats\n• 8 Push-ups\n• 8 Sit-ups\n\nStop ~2 rounds before your target.",
   ],
   fri: [
@@ -153,12 +156,12 @@ const METCONS = {
     "Deload RUN: 20 min very easy",
   ],
   sat: [
-    "For time (25 min cap):\n• 800m Run\n• 50 KB Swings\n• 40 Air Squats\n• 30 Push-ups\n• 20 Burpees\n• 10 DB Thrusters (2x40 lb)\n• 800m Run",
-    "For time (30 min cap):\n• 1 mile Run\n• 50 DB Snatches (45 lb, alternating)\n• 50 Sit-ups\n• 50 KB Swings\n• 50 Air Squats",
-    "For time (35 min cap — the big one):\n• 1 mile Run\n• 100 KB Swings\n• 100 Push-ups\n• 100 Air Squats\n• 1 mile Run",
-    "For time (25 min cap):\n• 21-15-9 of DB Thrusters (2x35 lb) + KB Swings + Alternating Reverse Lunges\n• 400m Run between rounds\n\n(So: 21 each → 400m → 15 each → 400m → 9 each)",
-    "5 RFT + finisher (30 min cap):\n• 400m Run\n• 15 DB Deadlifts (2x45 lb)\n• 10 DB Push Press (2x35 lb)\n• 8 DB Bent-Over Rows (4 per arm)\n\nFinisher: 100 Double-unders",
-    "Deload — for quality, no clock:\n• 400m Walk-Jog\n• 30 KB Swings (light)\n• 20 Push-ups\n• 20 Air Squats\n• 400m Walk-Jog",
+    "For time (25 min cap):\n• 800m Run\n• 50 KB Swings\n• 40 Air Squats\n• 30 Push-ups\n• 20 Inverted Rows\n• 10 DB Thrusters (2x40)\n• 800m Run",
+    "For time (30 min cap):\n• 1 mile Run\n• 50 DB Snatches (45, alternating)\n• 40 Sit-ups\n• 30 Inverted Rows\n• 50 KB Swings",
+    "For time (35 min cap — the big one):\n• 1 mile Run\n• 100 KB Swings\n• 75 Push-ups\n• 50 Inverted Rows\n• 100 Air Squats\n• 1 mile Run",
+    "For time (25 min cap):\n• 21-15-9 of DB Thrusters (2x35) + Inverted Rows + Alternating Reverse Lunges\n• 400m Run between rounds\n\n(So: 21 each \u2192 400m \u2192 15 each \u2192 400m \u2192 9 each)",
+    "5 RFT + finisher (30 min cap):\n• 400m Run\n• 15 DB Deadlifts (2x45)\n• 10 DB Push Press (2x35)\n• 8 Bent-Over Row ({pushPress@50|95})\n\nFinisher: 100 Double-unders",
+    "Deload — for quality, no clock:\n• 400m Walk-Jog\n• 30 KB Swings (light)\n• 20 Push-ups\n• 15 Inverted Rows (shallow)\n• 20 Air Squats\n• 400m Walk-Jog",
   ],
   tue: [
     "Intervals RUN: 6 x 400m @ 5k effort (rest 90s walk)",
@@ -185,7 +188,13 @@ const CYCLE = [
     warmup: [
       "Row/bike 3 min easy",
       "2 rounds: 10 air squats, 10 push-ups, 10 walking lunges, 10 leg swings per side",
-      "Empty bar: 5 reps of today's lift, then 5 @ 50%, 3 @ 70%",
+      "{BARRAMP}",
+    ],
+    accessory: [
+      "Barbell RDL — 3x8, controlled on the way down",
+      "DB walking lunge — 3x10 per leg",
+      "Barbell shrug — 3x12",
+      "Standing calf raise — 3x15",
     ],
     cooldown: ["5 min easy walk or row", "Couch stretch — 2 min per side", "Pigeon pose — 90s per side"],
   },
@@ -205,7 +214,13 @@ const CYCLE = [
     warmup: [
       "Row/bike 3 min easy",
       "2 rounds: 10 band pull-aparts (or arm circles), 10 push-ups, 10 scap shrugs",
-      "Empty bar (or light DBs): 5 reps of today's lift, then 5 @ 50%, 3 @ 70%",
+      "{BARRAMP}",
+    ],
+    accessory: [
+      "Barbell bent-over row — 4x8, heavy. This is the main pull of the week.",
+      "Inverted row — 3x10-12. Set the bar low so your torso is near horizontal; put your feet on plates once that is easy.",
+      "DB lateral raise — 3x12",
+      "DB curl — 3x12",
     ],
     cooldown: ["5 min easy row/bike", "Doorway pec stretch — 60s per side", "Thread-the-needle — 45s per side"],
   },
@@ -268,6 +283,26 @@ function getCycleContextFor(dateObj) {
 function getCycleContext() { return getCycleContextFor(new Date()); }
 
 // Compute A (primary work) and B (secondary metcon, only if strength day) for today.
+// Metcon loads were hardcoded while strength scaled to PRs. {basis@pct|rx}
+// resolves to a percentage of the athlete's 1RM, falling back to the Rx number.
+function fillLoads(text) {
+  return text.replace(/\{([A-Za-z]+)@(\d+)\|(\d+)\}/g, function (m, basis, pct, rx) {
+    const pr = getProfilePR(basis);
+    if (!pr) return rx + " lb";
+    return (Math.round((pct / 100 * pr) / 5) * 5) + " lb";
+  });
+}
+
+// Warm-up ramp relative to the day's working weight, not to the 1RM — a fixed
+// "5 @ 50%, 3 @ 70%" is the work set itself in week 1 and far too big a jump
+// in week 5.
+function barRamp(workWeight, light) {
+  if (!workWeight) return "Empty bar: 5 reps of today's lift, then ramp in 3 sets to your working weight";
+  const r = (f) => Math.round((workWeight * f) / 5) * 5;
+  return (light ? "Empty bar (or light DBs)" : "Empty bar") + ": 5 reps, then " +
+    r(0.55) + " x 5, " + r(0.7) + " x 3, " + r(0.85) + " x 2 \u2014 then your working sets";
+}
+
 function getProgrammedWorkout(ctx) {
   const { cycleNum, week, template } = ctx;
   const rot = STRENGTH_ROTATIONS[(cycleNum - 1) % STRENGTH_ROTATIONS.length];
@@ -277,22 +312,36 @@ function getProgrammedWorkout(ctx) {
     const lift = rot[template.strengthKey];
     const scheme = STRENGTH_WEEKS[lift.type || "grind"];
     const sw = scheme[week];
+    const weightFor = (basis, pct) => {
+      const pr = getProfilePR(basis);
+      return pr ? Math.round((pct / 100 * pr) / 5) * 5 : null;
+    };
+
     let line = lift.name + " — " + sw.scheme + " @ " + sw.pct + "%";
-    if (lift.basis) {
-      const pr = getProfilePR(lift.basis);
-      if (pr) {
-        const wt = Math.round((sw.pct / 100 * pr) / 5) * 5;
-        line += " (" + wt + " lb)";
-      } else {
-        line += " (set PR in the PRs tab to auto-scale)";
-      }
-    }
+    const work = lift.basis ? weightFor(lift.basis, sw.pct) : null;
+    if (lift.basis) line += work ? " (" + work + " lb)" : " (set PR in the PRs tab to auto-scale)";
     if (sw.note) line += "\n" + sw.note;
     if (lift.note) line += "\n" + lift.note;
     line += "\nRest 2-3 min between sets.";
-    return { A: line, B: metcon };
+
+    // Olympic lifts build little muscle on their own, so on those cycles they
+    // open the session and a squat or hinge still does the heavy lifting.
+    let secondWeight = null;
+    if (lift.then) {
+      const pct2 = Math.max(40, sw.pct - 10);
+      secondWeight = weightFor(lift.then.basis, pct2);
+      line += "\n\nThen " + lift.then.name + " — " + (lift.then.scheme || "4x6") + " @ " + pct2 + "%" +
+        (secondWeight ? " (" + secondWeight + " lb)" : "") + ".";
+    }
+
+    return {
+      A: line,
+      B: fillLoads(metcon),
+      workWeight: lift.then ? secondWeight : work,
+      rampLight: !!lift.light,
+    };
   }
-  return { A: metcon, B: null };
+  return { A: fillLoads(metcon), B: null };
 }
 
 // Short one-liner for the week list: the header plus the movements, so you can
@@ -414,7 +463,6 @@ function renderSetup() {
       ["deadlift", "Deadlift 1RM"],
       ["pressStrict", "Strict Press 1RM"],
       ["pushPress", "Push Press 1RM"],
-      ["bench", "Bench Press 1RM"],
       ["clean", "Clean 1RM"],
       ["snatch", "Snatch 1RM"],
     ];
@@ -591,9 +639,10 @@ function renderProgrammedDay(ctx) {
   status.appendChild(el("div", { class: "font-bold text-slate-100 mt-1" }, template.title));
   wrap.appendChild(status);
 
-  // Warm-up (collapsed)
+  // Warm-up (collapsed) — the bar ramp is computed from today's working weight
   if (template.warmup && template.warmup.length) {
-    wrap.appendChild(collapsibleCard("Warm-up", "text-blue-400", template.warmup, false));
+    const warm = template.warmup.map(x => x === "{BARRAMP}" ? barRamp(workout.workWeight, template.key === "wed") : x);
+    wrap.appendChild(collapsibleCard("Warm-up", "text-blue-400", warm, false));
   }
 
   // Primary work — the hero card
@@ -605,6 +654,11 @@ function renderProgrammedDay(ctx) {
     primary.appendChild(el("div", { class: "wod-text text-slate-100 font-semibold" }, "B. " + workout.B));
   }
   wrap.appendChild(primary);
+
+  // Accessory — the muscle-building half. Metcons stay as programmed.
+  if (template.accessory && template.accessory.length) {
+    wrap.appendChild(sectionCard("Accessory", "text-violet-400", template.accessory));
+  }
 
   // Cool-down (collapsed)
   if (template.cooldown && template.cooldown.length) {
@@ -889,7 +943,6 @@ function renderPRs() {
     ["deadlift", "Deadlift"],
     ["pressStrict", "Strict Press"],
     ["pushPress", "Push Press"],
-    ["bench", "Bench Press"],
     ["clean", "Clean"],
     ["snatch", "Snatch"],
   ];
