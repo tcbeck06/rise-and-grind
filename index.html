@@ -614,7 +614,18 @@ function navArrow(dir, onclick) {
 
 // Compact Mon–Sun strip: tap a day to jump to it. ✓ = logged.
 function renderWeekStrip(selected) {
-  const start = startOfWeek(selected);
+  // A Mon-Sun strip is mostly behind you: on a Sunday it shows six elapsed
+  // days and today pinned at the right edge. Anchor on today and look
+  // forward instead, unless the calendar week was asked for. If the selected
+  // day sits outside that window, follow it there.
+  let start;
+  if (weekMode() === "calendar") {
+    start = startOfWeek(selected);
+  } else {
+    const today = startOfDay(new Date());
+    const off = Math.round((startOfDay(selected) - today) / 86400000);
+    start = (off >= 0 && off < 7) ? today : startOfDay(selected);
+  }
   const selIso = isoOf(selected);
   const tIso = todayISO();
   const row = el("div", { class: "flex gap-1.5" });
@@ -676,7 +687,9 @@ function renderToday() {
   } else {
     wrap.appendChild(el("div", { class: "card p-6 text-center text-slate-400 text-sm" },
       state.profile && state.profile.cycleStart
-        ? "This day is before your program started (" + state.profile.cycleStart + ")."
+        ? "Nothing programmed yet " + "\u2014" + " your block opens " +
+          dateFromISO(state.profile.cycleStart).toLocaleDateString("en-US",
+            { weekday: "long", month: "long", day: "numeric" }) + "."
         : "Something's off — head to Settings and check your profile."));
   }
   return wrap;
@@ -1334,25 +1347,39 @@ function renderSettings() {
   // Program cycle
   const cycleCard = el("div", { class: "card p-4" });
   cycleCard.appendChild(el("h3", { class: "text-lg font-bold mb-1" }, "Program cycle"));
-  cycleCard.appendChild(el("p", { class: "text-slate-400 text-sm mb-3" }, "6-day hybrid template · 6-week block · deload wk 6 · 6 strength rotations before repeat (Back Sq → Front Sq → DL → Power Clean → Squat Clean → Snatch on Mon; Strict → Push Press → Jerk cycled on Wed)."));
+  cycleCard.appendChild(el("p", { class: "text-slate-400 text-sm mb-3" }, "6-day hybrid template · 6-week block · deload wk 6 · 6 strength rotations before repeat (Back Sq → Front Sq → DL → Power Clean → Squat Clean → Snatch on Mon; Strict → Push Press → Jerk cycled on Tue)."));
   const cs = state.profile.cycleStart;
   if (cs) {
     const ctx = getCycleContext();
     cycleCard.appendChild(el("div", { class: "text-sm text-slate-300 mb-3" }, ctx
       ? "Cycle " + ctx.cycleNum + " · Week " + ctx.week + " of 6" + (ctx.week === 6 ? " (Deload)" : "") + " · Started " + cs
       : "Program starts " + cs));
-    cycleCard.appendChild(el("button", {
-      class: "btn-ghost w-full",
-      onclick: () => {
-        if (!confirm("Restart the cycle from today? Your workout history is kept.")) return;
-        state.profile.cycleStart = todayISO();
-        state.mode = "program";
-        state.selectedDate = null;
-        state.weekAnchor = null;
-        saveState();
-        render();
-      }
-    }, "Restart cycle from today"));
+    const setStart = (iso, ask) => {
+      if (ask && !confirm(ask)) return;
+      state.profile.cycleStart = iso;
+      state.mode = "program";
+      state.selectedDate = null;
+      state.weekAnchor = null;
+      saveState();
+      render();
+    };
+    const tomorrow = isoOf(addDays(new Date(), 1));
+    cycleCard.appendChild(el("div", { class: "flex items-center gap-3 mb-3" }, [
+      el("label", { class: "text-sm text-slate-300 flex-1" }, "Day 1 of the block"),
+      el("input", {
+        type: "date", value: cs,
+        class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-slate-100",
+        onchange: (e) => { if (e.target.value) setStart(e.target.value, null); },
+      }),
+    ]));
+    cycleCard.appendChild(el("div", { class: "flex gap-2" }, [
+      el("button", { class: "btn-ghost flex-1", onclick: () =>
+        setStart(todayISO(), "Restart the block from today? Your history is kept.") }, "Today"),
+      el("button", { class: "btn-ghost flex-1", onclick: () =>
+        setStart(tomorrow, "Restart the block from tomorrow? Your history is kept.") }, "Tomorrow"),
+    ]));
+    cycleCard.appendChild(el("p", { class: "text-xs text-slate-500 mt-2" },
+      "Moving day 1 renumbers the weeks and cycles. It never touches a logged workout."));
   } else {
     cycleCard.appendChild(el("button", {
       class: "btn-primary w-full",
