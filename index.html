@@ -916,6 +916,214 @@ function renderPRs() {
 }
 
 // ============================================================
+// BACKUP: export / import
+// ============================================================
+const PRE_IMPORT_KEY = STORAGE_KEY + "-pre-import";
+
+function buildBackup() {
+  return JSON.stringify({
+    app: "rise-and-grind",
+    format: 1,
+    exportedAt: new Date().toISOString(),
+    profile: state.profile,
+    history: state.history,
+  }, null, 2);
+}
+
+function backupFilename() { return "rise-and-grind-backup-" + todayISO() + ".json"; }
+
+function markBackedUp() {
+  if (state.profile) { state.profile.lastBackup = todayISO(); saveState(); }
+}
+
+// iOS standalone apps often refuse a plain download, so try the share sheet
+// first (it offers Save to Files), then a download, then on-screen text.
+async function exportBackup(setStatus) {
+  const json = buildBackup();
+  const name = backupFilename();
+
+  try {
+    const file = new File([json], name, { type: "application/json" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file], title: "Rise & Grind backup" });
+      markBackedUp();
+      setStatus("Exported " + name, true);
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === "AbortError") return;   // user dismissed the share sheet
+  }
+
+  try {
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = el("a", { href: url, download: name });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    markBackedUp();
+    setStatus("Exported " + name, true);
+    return;
+  } catch (e) { /* fall through */ }
+
+  setStatus("Couldn't save a file here — use \u201cExport or import as text\u201d below.", false);
+}
+
+// Accepts either the wrapped export format or a bare { profile, history }.
+function parseBackup(text) {
+  let data;
+  try { data = JSON.parse(text); }
+  catch (e) { return { error: "That isn't valid JSON." }; }
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return { error: "That doesn't look like a Rise & Grind backup." };
+  }
+  const profile = data.profile;
+  const history = data.history;
+  if (!profile || typeof profile !== "object") return { error: "No profile in that backup." };
+  if (!Array.isArray(history)) return { error: "No workout history in that backup." };
+
+  const clean = history.filter(h => h && typeof h === "object" && typeof h.date === "string" && typeof h.id === "string");
+  const norm = {
+    gender: profile.gender === "F" ? "F" : "M",
+    prs: (profile.prs && typeof profile.prs === "object") ? profile.prs : {},
+  };
+  if (typeof profile.cycleStart === "string") norm.cycleStart = profile.cycleStart;
+  if (profile.weekMode === "calendar" || profile.weekMode === "rolling") norm.weekMode = profile.weekMode;
+  if (typeof profile.lastBackup === "string") norm.lastBackup = profile.lastBackup;
+
+  return { profile: norm, history: clean, dropped: history.length - clean.length, exportedAt: data.exportedAt };
+}
+
+function applyImport(text, setStatus) {
+  const r = parseBackup(text);
+  if (r.error) { alert(r.error); return; }
+
+  const when = r.exportedAt ? new Date(r.exportedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "unknown date";
+  const msg = "Replace everything on this device with this backup?\n\n" +
+    r.history.length + " workout" + (r.history.length === 1 ? "" : "s") + "\n" +
+    "Exported " + when + "\n" +
+    (r.dropped ? r.dropped + " unreadable entries will be skipped\n" : "") +
+    "\nYour current " + state.history.length + " logged workout" + (state.history.length === 1 ? "" : "s") +
+    " will be replaced. You can undo this straight afterwards.";
+  if (!confirm(msg)) return;
+
+  // Stash what is here now so one mis-tap is recoverable.
+  try {
+    localStorage.setItem(PRE_IMPORT_KEY, JSON.stringify({ profile: state.profile, history: state.history }));
+  } catch (e) { /* non-fatal */ }
+
+  state.profile = r.profile;
+  state.history = r.history;
+  state.selectedDate = null;
+  state.weekAnchor = null;
+  state.editingLog = null;
+  saveState();
+  state.view = "settings";
+  render();
+  alert("Imported " + r.history.length + " workout" + (r.history.length === 1 ? "" : "s") + ".");
+}
+
+function undoImport() {
+  const raw = localStorage.getItem(PRE_IMPORT_KEY);
+  if (!raw) return;
+  if (!confirm("Undo the import and put back what was on this device before it?")) return;
+  try {
+    const prev = JSON.parse(raw);
+    state.profile = prev.profile;
+    state.history = prev.history || [];
+  } catch (e) { alert("Couldn't read the saved copy."); return; }
+  localStorage.removeItem(PRE_IMPORT_KEY);
+  state.selectedDate = null;
+  state.weekAnchor = null;
+  state.editingLog = null;
+  saveState();
+  render();
+}
+
+function renderBackupCard() {
+  const card = el("div", { class: "card p-4 space-y-3" });
+  card.appendChild(el("h3", { class: "text-lg font-bold" }, "Backup"));
+  card.appendChild(el("p", { class: "text-slate-400 text-sm" },
+    "Your training log is stored only on this device. Export a copy you keep; import it to restore it or move to a new phone."));
+
+  const status = el("div", { class: "text-xs text-slate-500" });
+  const setStatus = (msg, good) => {
+    status.textContent = msg;
+    status.className = "text-xs " + (good ? "text-emerald-400" : "text-slate-500");
+  };
+  const last = state.profile && state.profile.lastBackup;
+  setStatus(last ? "Last export: " + last : "Not exported yet.", false);
+
+  const n = state.history.length;
+  card.appendChild(el("button", {
+    class: "btn-primary w-full",
+    onclick: () => { exportBackup(setStatus); },
+  }, "Export " + n + " workout" + (n === 1 ? "" : "s")));
+
+  const fileInput = el("input", { type: "file", accept: "application/json,.json", class: "hidden" });
+  fileInput.addEventListener("change", (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => applyImport(String(reader.result), setStatus);
+    reader.onerror = () => alert("Couldn't read that file.");
+    reader.readAsText(f);
+    e.target.value = "";   // allow re-picking the same file
+  });
+  card.appendChild(fileInput);
+  card.appendChild(el("button", { class: "btn-ghost w-full", onclick: () => fileInput.click() }, "Import backup"));
+
+  if (localStorage.getItem(PRE_IMPORT_KEY)) {
+    card.appendChild(el("button", { class: "btn-ghost w-full text-amber-400", onclick: undoImport }, "Undo last import"));
+  }
+
+  // Text fallback, for when a file can't be saved or picked.
+  const det = el("details", { class: "pt-1" });
+  const sum = el("summary", { class: "flex items-center gap-2" }, [
+    el("span", { class: "text-xs uppercase tracking-wider font-bold text-slate-400" }, "Export or import as text"),
+  ]);
+  const chev = el("span", { class: "chev ml-auto text-slate-500" });
+  chev.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
+  sum.appendChild(chev);
+  det.appendChild(sum);
+
+  const ta = el("textarea", {
+    rows: "6",
+    placeholder: "Paste a backup here to import it, or tap Fill with my data to copy one out.",
+    class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-full text-slate-100 text-xs mt-3 resize-none",
+  });
+  det.appendChild(ta);
+  det.appendChild(el("div", { class: "flex gap-2 mt-2" }, [
+    el("button", {
+      class: "btn-ghost flex-1 text-xs",
+      onclick: () => {
+        ta.value = buildBackup();
+        ta.select();
+        if (navigator.clipboard) {
+          navigator.clipboard.writeText(ta.value)
+            .then(() => setStatus("Copied to clipboard.", true))
+            .catch(() => setStatus("Select the text above and copy it.", false));
+        } else {
+          setStatus("Select the text above and copy it.", false);
+        }
+      },
+    }, "Fill with my data"),
+    el("button", {
+      class: "btn-ghost flex-1 text-xs",
+      onclick: () => {
+        if (!ta.value.trim()) { alert("Paste a backup into the box first."); return; }
+        applyImport(ta.value, setStatus);
+      },
+    }, "Import pasted text"),
+  ]));
+  card.appendChild(det);
+
+  card.appendChild(status);
+  return card;
+}
+
+// ============================================================
 // RENDER: SETTINGS
 // ============================================================
 function renderSettings() {
@@ -971,6 +1179,9 @@ function renderSettings() {
   }
   wrap.appendChild(cycleCard);
 
+  // Backup
+  wrap.appendChild(renderBackupCard());
+
   // Reset
   const resetCard = el("div", { class: "card p-4" });
   resetCard.appendChild(el("h3", { class: "text-lg font-bold mb-3 text-red-400" }, "Danger zone"));
@@ -979,6 +1190,7 @@ function renderSettings() {
     onclick: () => {
       if (!confirm("Wipe all data and start over? Cannot be undone.")) return;
       localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(PRE_IMPORT_KEY);
       state.profile = null;
       state.history = [];
       state.selectedDate = null;
