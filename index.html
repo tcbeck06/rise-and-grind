@@ -79,24 +79,24 @@ const state = {
 
 // Strength lift rotation across cycles (auto-advances each 6-week block)
 const STRENGTH_ROTATIONS = [
-  { monLift: { name: "Back Squat", basis: "backSquat", type: "grind" },
+  { monLift: { name: "Back Squat", basis: "backSquat", type: "grind", capVariant: "pause 3 seconds in the bottom of every rep." },
     wedLift: { name: "Strict Press", basis: "pressStrict", type: "grind" } },
-  { monLift: { name: "Front Squat", basis: "frontSquat", type: "grind" },
+  { monLift: { name: "Front Squat", basis: "frontSquat", type: "grind", capVariant: "pause 3 seconds in the bottom of every rep." },
     wedLift: { name: "Push Press", basis: "pushPress", type: "grind" } },
-  { monLift: { name: "Deadlift", basis: "deadlift", type: "grind" },
+  { monLift: { name: "Deadlift", basis: "deadlift", type: "grind", capVariant: "stand on a 25 lb plate for a deficit, or swap to single-leg RDLs with the dumbbells. A light bar cannot load a deadlift; a longer range or one leg can." },
     wedLift: { name: "Push Jerk", basis: "pushPress", type: "grind",
                note: "Jerk sits ~105-110% of push press. Start conservative — bar path stays crisp before load." } },
   { monLift: { name: "Power Clean", basis: "clean", type: "oly",
                note: "Full extension, catch high, reset every rep.",
-               then: { name: "Back Squat", basis: "backSquat", scheme: "4x6" } },
+               then: { name: "Back Squat", basis: "backSquat", scheme: "4x6", capVariant: "pause 3 seconds in the bottom of every rep." } },
     wedLift: { name: "Strict Press", basis: "pressStrict", type: "grind" } },
   { monLift: { name: "Squat Clean", basis: "clean", type: "oly",
                note: "Full clean — receive in the bottom of a front squat. Stand up before the next rep.",
-               then: { name: "Front Squat", basis: "frontSquat", scheme: "4x6" } },
+               then: { name: "Front Squat", basis: "frontSquat", scheme: "4x6", capVariant: "pause 3 seconds in the bottom of every rep." } },
     wedLift: { name: "Push Press", basis: "pushPress", type: "grind" } },
   { monLift: { name: "Snatch", basis: "snatch", type: "oly",
                note: "Power or squat snatch — your call. Priority is bar path, not load.",
-               then: { name: "Deadlift", basis: "deadlift", scheme: "4x6" } },
+               then: { name: "Deadlift", basis: "deadlift", scheme: "4x6", capVariant: "stand on a 25 lb plate for a deficit, or swap to single-leg RDLs with the dumbbells. A light bar cannot load a deadlift; a longer range or one leg can." } },
     wedLift: { name: "Push Jerk", basis: "pushPress", type: "grind",
                note: "Jerk sits ~105-110% of push press." } },
 ];
@@ -109,7 +109,7 @@ const STRENGTH_WEEKS = {
     3: { scheme: "5x4", pct: 80 },
     4: { scheme: "5x3", pct: 84 },
     5: { scheme: "3x3", pct: 88, note: "Or work up to a heavy triple." },
-    6: { scheme: "3x5", pct: 60, note: "Deload — snappy reps, no grind." },
+    6: { scheme: "3x5", pct: 60, deload: true, note: "Deload — snappy reps, no grind." },
   },
   oly: {
     1: { scheme: "5x3", pct: 70 },
@@ -117,7 +117,7 @@ const STRENGTH_WEEKS = {
     3: { scheme: "5x2", pct: 80 },
     4: { scheme: "5x2", pct: 85 },
     5: { scheme: "5x1", pct: 90, note: "Or work up to a heavy single." },
-    6: { scheme: "5x2", pct: 60, note: "Deload — technique focus." },
+    6: { scheme: "5x2", pct: 60, deload: true, note: "Deload — technique focus." },
   },
 };
 
@@ -287,11 +287,47 @@ function getCycleContext() { return getCycleContextFor(new Date()); }
 // Compute A (primary work) and B (secondary metcon, only if strength day) for today.
 // Metcon loads were hardcoded while strength scaled to PRs. {basis@pct|rx}
 // resolves to a percentage of the athlete's 1RM, falling back to the Rx number.
+// The bar only holds so much. Everything here turns a percentage prescription
+// into something that actually fits on it.
+function maxBarbell() {
+  const m = state.profile && state.profile.maxBarbell;
+  return m && m > 0 ? m : null;
+}
+
+function capLoad(w) {
+  const cap = maxBarbell();
+  return cap && w > cap ? cap : w;
+}
+
+// Epley, inverted: roughly how many reps a given percent of 1RM allows.
+function repsAtPct(pct) { return 30 * (100 / pct - 1); }
+
+// When the prescribed weight will not fit on the bar, capping it alone would
+// quietly turn a working set into a warm-up. Reps go up instead, by enough to
+// leave the same reps in reserve, and past a sensible ceiling the extra
+// difficulty comes from tempo rather than from yet more reps.
+function fitToBar(pr, pct, scheme, deload) {
+  const want = Math.round((pct / 100 * pr) / 5) * 5;
+  const cap = maxBarbell();
+  if (!cap || want <= cap) return { weight: want, scheme: scheme, capped: false };
+  // A deload week is meant to be easy. Cap the bar and leave it alone.
+  if (deload) return { weight: cap, scheme: scheme, capped: true, deload: true };
+  const m = /^(\d+)x(\d+)$/.exec(scheme);
+  const actualPct = (cap / pr) * 100;
+  if (!m) return { weight: cap, scheme: scheme, capped: true, tempo: true, actualPct: actualPct };
+  const matched = parseInt(m[2], 10) + Math.round(repsAtPct(actualPct) - repsAtPct(pct));
+  const reps = Math.max(5, Math.min(12, matched));
+  return {
+    weight: cap, scheme: m[1] + "x" + reps, capped: true,
+    tempo: matched > 12, actualPct: actualPct,
+  };
+}
+
 function fillLoads(text) {
   return text.replace(/\{([A-Za-z]+)@(\d+)\|(\d+)\}/g, function (m, basis, pct, rx) {
     const pr = getProfilePR(basis);
-    if (!pr) return rx + " lb";
-    return (Math.round((pct / 100 * pr) / 5) * 5) + " lb";
+    if (!pr) return capLoad(parseInt(rx, 10)) + " lb";
+    return capLoad(Math.round((pct / 100 * pr) / 5) * 5) + " lb";
   });
 }
 
@@ -314,14 +350,34 @@ function getProgrammedWorkout(ctx) {
     const lift = rot[template.strengthKey];
     const scheme = STRENGTH_WEEKS[lift.type || "grind"];
     const sw = scheme[week];
-    const weightFor = (basis, pct) => {
+    // Olympic lifts are technique work: cap the bar but never pile on reps.
+    // Grind lifts translate a load they cannot reach into reps they can.
+    const prescribe = (name, basis, pct, scheme, isOly, variant) => {
       const pr = getProfilePR(basis);
-      return pr ? Math.round((pct / 100 * pr) / 5) * 5 : null;
+      if (!pr) return { text: name + " — " + scheme + " @ " + pct +
+        "% (set PR in the PRs tab to auto-scale)", weight: null };
+      if (isOly) {
+        const raw = Math.round((pct / 100 * pr) / 5) * 5;
+        const w = capLoad(raw);
+        return {
+          text: name + " — " + scheme + " @ " + pct + "% (" + w + " lb)" +
+            (w < raw ? "\nBar maxed out — stay at " + w + " lb and make every rep faster." : ""),
+          weight: w,
+        };
+      }
+      const f = fitToBar(pr, pct, scheme, !!sw.deload);
+      if (!f.capped) return { text: name + " — " + f.scheme + " @ " + pct + "% (" + f.weight + " lb)", weight: f.weight };
+      if (f.deload) return { text: name + " — " + f.scheme + " @ " + f.weight + " lb (all the bar holds). Keep it easy.", weight: f.weight };
+      let text = name + " — " + f.scheme + " @ " + f.weight + " lb (all the bar holds, " +
+        Math.round(f.actualPct) + "% of your " + pr + ")\nReps raised to match the effort " + pct + "% was asking for.";
+      if (f.tempo) text += " Take 3 seconds on the way down — the bar cannot get heavier, so the set has to get harder.";
+      if (f.actualPct < 60 && variant) text += "\nBetter still: " + variant;
+      return { text: text, weight: f.weight };
     };
 
-    let line = lift.name + " — " + sw.scheme + " @ " + sw.pct + "%";
-    const work = lift.basis ? weightFor(lift.basis, sw.pct) : null;
-    if (lift.basis) line += work ? " (" + work + " lb)" : " (set PR in the PRs tab to auto-scale)";
+    const main = prescribe(lift.name, lift.basis, sw.pct, sw.scheme, (lift.type || "grind") === "oly", lift.capVariant);
+    let line = main.text;
+    const work = main.weight;
     if (sw.note) line += "\n" + sw.note;
     if (lift.note) line += "\n" + lift.note;
     line += "\nRest 2-3 min between sets.";
@@ -331,9 +387,9 @@ function getProgrammedWorkout(ctx) {
     let secondWeight = null;
     if (lift.then) {
       const pct2 = Math.max(40, sw.pct - 10);
-      secondWeight = weightFor(lift.then.basis, pct2);
-      line += "\n\nThen " + lift.then.name + " — " + (lift.then.scheme || "4x6") + " @ " + pct2 + "%" +
-        (secondWeight ? " (" + secondWeight + " lb)" : "") + ".";
+      const second = prescribe(lift.then.name, lift.then.basis, pct2, lift.then.scheme || "4x6", false, lift.then.capVariant);
+      secondWeight = second.weight;
+      line += "\n\nThen " + second.text;
     }
 
     return {
@@ -500,6 +556,20 @@ function renderSetup() {
     });
     card.appendChild(grid);
 
+    card.appendChild(el("div", { class: "border-t border-slate-700 pt-3 mt-1" }, [
+      el("div", { class: "flex items-center gap-3" }, [
+        el("label", { class: "text-sm text-slate-200 flex-1 font-semibold" }, "Heaviest loadable bar"),
+        el("input", {
+          type: "number", placeholder: "lb",
+          class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-24 text-right text-slate-100",
+          value: setup.maxBarbell || "",
+          oninput: (e) => { setup.maxBarbell = e.target.value ? parseInt(e.target.value, 10) : null; }
+        }),
+      ]),
+      el("p", { class: "text-xs text-slate-400 mt-2" },
+        "Bar plus every plate you own. Nothing is prescribed above it. Leave blank if you are not limited."),
+    ]));
+
     const navRow = el("div", { class: "flex gap-2" });
     navRow.appendChild(el("button", { class: "btn-ghost flex-1", onclick: () => { setup.step = 1; render(); } }, "Back"));
     navRow.appendChild(el("button", { class: "btn-primary flex-1", onclick: finishSetup }, "Get Started"));
@@ -511,7 +581,7 @@ function renderSetup() {
 
 function finishSetup() {
   const s = state._setup;
-  state.profile = { gender: s.gender, prs: s.prs };
+  state.profile = { gender: s.gender, prs: s.prs, maxBarbell: s.maxBarbell || null };
   state.history = [];
   saveState();
   state.view = "today";
@@ -983,6 +1053,24 @@ function renderPRs() {
   const wrap = el("div", { class: "max-w-md mx-auto p-4 space-y-3" });
   wrap.appendChild(el("h1", { class: "text-3xl font-black tracking-tight mb-4" }, "PRs"));
   wrap.appendChild(el("p", { class: "text-slate-400 text-sm -mt-2 mb-4" }, "Used to scale WOD weights. Update as you set new bests."));
+
+  const barCard = el("div", { class: "card p-4 mb-3 border-amber-700/40" });
+  barCard.appendChild(el("div", { class: "flex items-center gap-3" }, [
+    el("label", { class: "text-sm text-slate-200 flex-1 font-semibold" }, "Heaviest loadable bar"),
+    el("input", {
+      type: "number", placeholder: "lb",
+      class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-24 text-right text-slate-100",
+      value: state.profile.maxBarbell || "",
+      onchange: (e) => {
+        const v = e.target.value ? parseInt(e.target.value, 10) : null;
+        state.profile.maxBarbell = v && v > 0 ? v : null;
+        saveState(); render();
+      }
+    }),
+  ]));
+  barCard.appendChild(el("p", { class: "text-xs text-slate-400 mt-2" },
+    "Bar plus every plate you own. Nothing will be prescribed above it — when a percentage asks for more, reps go up instead so the set stays as hard as intended. Leave blank if you are not limited."));
+  wrap.appendChild(barCard);
 
   const fields = [
     ["backSquat", "Back Squat"],
