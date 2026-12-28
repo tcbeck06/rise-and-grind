@@ -342,8 +342,10 @@ function el(tag, attrs, children) {
 function setView(v) { state.view = v; render(); }
 
 // ---- dates (all local-time; never use toISOString, it shifts to UTC) ----
-const DOW_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
-const DOW_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DOW_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];   // indexed by getDay()
+const DOW_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function dowLetter(d) { return DOW_LETTERS[d.getDay()]; }
+function dowShort(d) { return DOW_SHORT[d.getDay()]; }
 
 function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
 function addDays(d, n) { const x = startOfDay(d); x.setDate(x.getDate() + n); return x; }
@@ -361,6 +363,22 @@ function startOfWeek(d) {
   const dow = x.getDay(); // 0 = Sun
   return addDays(x, dow === 0 ? -6 : 1 - dow);
 }
+function weekMode() {
+  return (state.profile && state.profile.weekMode) || "rolling";   // rolling = next 7 days
+}
+function setWeekMode(m) {
+  if (state.profile) { state.profile.weekMode = m; saveState(); }
+  state.weekAnchor = null;
+  render();
+}
+// "Tomorrow", "In 3 days" — only used for days still ahead.
+function relativeDayLabel(day, today) {
+  const n = Math.round((startOfDay(day) - startOfDay(today)) / 86400000);
+  if (n === 1) return "Tomorrow";
+  if (n > 1) return "In " + n + " days";
+  return "";
+}
+
 function logForDate(iso) {
   return state.history.find(h => h.date === iso && h.programmed) || null;
 }
@@ -473,7 +491,7 @@ function renderWeekStrip(selected) {
         (isSel ? "bg-orange-600 border-orange-600" : isTdy ? "bg-slate-800 border-orange-600/60" : "bg-slate-800 border-slate-700"),
       onclick: () => { state.selectedDate = iso; state.editingLog = null; render(); window.scrollTo(0, 0); },
     }, [
-      el("div", { class: "text-[10px] font-bold uppercase " + (isSel ? "text-orange-100" : "text-slate-500") }, DOW_LETTERS[i]),
+      el("div", { class: "text-[10px] font-bold uppercase " + (isSel ? "text-orange-100" : "text-slate-500") }, dowLetter(day)),
       el("div", { class: "text-sm font-bold " + (isSel ? "text-white" : isTdy ? "text-orange-400" : "text-slate-300") }, String(day.getDate())),
       el("div", { class: "text-[10px] leading-3 h-3 font-bold " + (isSel ? "text-white" : "text-emerald-400") }, logged ? "✓" : ""),
     ]));
@@ -705,43 +723,60 @@ function renderProgramLogForm(ctx) {
 // RENDER: WEEK
 // ============================================================
 function renderWeek() {
-  const anchor = state.weekAnchor ? dateFromISO(state.weekAnchor) : selectedDate();
-  const start = startOfWeek(anchor);
-  const end = addDays(start, 6);
+  const rolling = weekMode() === "rolling";
   const tIso = todayISO();
+  const today = startOfDay(new Date());
+
+  // Rolling: 7 days starting today. Calendar: the Mon-Sun week around the anchor.
+  const anchor = state.weekAnchor ? dateFromISO(state.weekAnchor) : (rolling ? today : selectedDate());
+  const start = rolling ? startOfDay(anchor) : startOfWeek(anchor);
+  const end = addDays(start, 6);
+  const atStart = rolling ? isoOf(start) === tIso : isoOf(start) === isoOf(startOfWeek(today));
+
   const wrap = el("div", { class: "max-w-md mx-auto p-4 space-y-3" });
 
   const sameMonth = start.getMonth() === end.getMonth();
-  const range = start.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " – " +
+  const range = start.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " \u2013 " +
     end.toLocaleDateString("en-US", sameMonth ? { day: "numeric" } : { month: "short", day: "numeric" });
 
-  // Header + week navigation
+  // Header + paging (always by 7 days)
   wrap.appendChild(el("div", { class: "flex items-center gap-3 mb-1" }, [
     navArrow(-1, () => { state.weekAnchor = isoOf(addDays(start, -7)); render(); }),
     el("div", { class: "flex-1 text-center" }, [
-      el("h1", { class: "text-2xl font-black tracking-tight leading-none" }, "Week"),
+      el("h1", { class: "text-2xl font-black tracking-tight leading-none" }, rolling ? "Next 7 days" : "Week"),
       el("div", { class: "text-xs text-slate-500 mt-1" }, range),
     ]),
     navArrow(1, () => { state.weekAnchor = isoOf(addDays(start, 7)); render(); }),
   ]));
 
-  const thisWeekStart = isoOf(startOfWeek(new Date()));
-  if (isoOf(start) !== thisWeekStart) {
+  // Mode toggle
+  wrap.appendChild(el("div", { class: "flex gap-2" }, [
+    el("button", {
+      class: "pill flex-1 " + (rolling ? "active" : ""),
+      onclick: () => setWeekMode("rolling"),
+    }, "Next 7 days"),
+    el("button", {
+      class: "pill flex-1 " + (rolling ? "" : "active"),
+      onclick: () => setWeekMode("calendar"),
+    }, "Mon \u2013 Sun"),
+  ]));
+
+  if (!atStart) {
     wrap.appendChild(el("button", {
       class: "text-xs text-orange-400 font-semibold w-full text-center",
       onclick: () => { state.weekAnchor = null; state.selectedDate = null; render(); },
-    }, "← Back to this week"));
+    }, rolling ? "\u2190 Back to today" : "\u2190 Back to this week"));
   }
 
-  // Cycle banner — covers the case where a 6-week block rolls over mid-week
+  // Cycle banner — handles a 6-week block rolling over inside the span
   const ctxs = [];
   for (let i = 0; i < 7; i++) ctxs.push(getCycleContextFor(addDays(start, i)));
   const live = ctxs.filter(Boolean);
   if (live.length) {
     const first = live[0], last = live[live.length - 1];
-    let label = "Cycle " + first.cycleNum + " · Week " + first.week + " of 6";
-    if (first.cycleNum !== last.cycleNum) label = "Cycle " + first.cycleNum + " → " + last.cycleNum;
-    else if (first.week !== last.week) label = "Cycle " + first.cycleNum + " · Week " + first.week + " → " + last.week + " of 6";
+    let label = "Cycle " + first.cycleNum + " \u00b7 Week " + first.week + " of 6";
+    if (first.cycleNum !== last.cycleNum) label = "Cycle " + first.cycleNum + " \u2192 " + last.cycleNum;
+    else if (first.week !== last.week) label = "Cycle " + first.cycleNum + " \u00b7 Week " + first.week + " \u2192 " + last.week + " of 6";
     const deload = live.some(c => c.week === 6);
     wrap.appendChild(el("div", { class: "card p-3 flex items-center gap-2" }, [
       el("div", { class: "text-xs uppercase tracking-wider text-slate-500 font-bold" }, label),
@@ -750,7 +785,7 @@ function renderWeek() {
   }
 
   // Day rows
-  let doneCount = 0, pastCount = 0;
+  let doneCount = 0, elapsedCount = 0;
   for (let i = 0; i < 7; i++) {
     const day = addDays(start, i);
     const iso = isoOf(day);
@@ -759,15 +794,15 @@ function renderWeek() {
     const isTdy = iso === tIso;
     const isPast = iso < tIso;
     if (logged) doneCount++;
-    if (isPast || isTdy) pastCount++;
+    if (isPast || isTdy) elapsedCount++;
 
     const rightBadge = logged
-      ? el("span", { class: "text-emerald-400 font-black text-lg leading-none" }, "✓")
+      ? el("span", { class: "text-emerald-400 font-black text-lg leading-none" }, "\u2713")
       : isTdy
         ? el("span", { class: "text-[9px] uppercase font-black tracking-wide text-orange-400" }, "Today")
         : isPast
-          ? el("span", { class: "text-slate-700 font-bold" }, "–")
-          : null;
+          ? el("span", { class: "text-slate-700 font-bold" }, "\u2013")
+          : el("span", { class: "text-[9px] uppercase font-bold tracking-wide text-slate-600" }, relativeDayLabel(day, today));
 
     const row = el("button", {
       class: "card w-full text-left p-3 flex gap-3 items-start active:scale-[0.99] transition " +
@@ -781,12 +816,12 @@ function renderWeek() {
       },
     }, [
       el("div", { class: "w-10 shrink-0 text-center" }, [
-        el("div", { class: "text-[10px] uppercase font-bold " + (isTdy ? "text-orange-400" : "text-slate-500") }, DOW_SHORT[i]),
+        el("div", { class: "text-[10px] uppercase font-bold " + (isTdy ? "text-orange-400" : "text-slate-500") }, dowShort(day)),
         el("div", { class: "text-xl font-black leading-none mt-0.5 " + (isTdy ? "text-orange-400" : "text-slate-200") }, String(day.getDate())),
       ]),
       el("div", { class: "flex-1 min-w-0" }, [
         el("div", { class: "font-bold text-sm leading-snug text-slate-100" }, ctx ? ctx.template.title : "Before program start"),
-        el("div", { class: "text-xs text-slate-400 mt-1 clamp2" }, ctx ? workoutSummary(ctx) : "—"),
+        el("div", { class: "text-xs text-slate-400 mt-1 clamp2" }, ctx ? workoutSummary(ctx) : "\u2014"),
         logged ? el("div", { class: "text-xs text-emerald-400/90 mt-1 clamp2 font-semibold" }, logged.result) : null,
       ]),
       el("div", { class: "shrink-0 w-12 text-right pt-1" }, rightBadge),
@@ -794,11 +829,13 @@ function renderWeek() {
     wrap.appendChild(row);
   }
 
-  const isThisWeek = isoOf(start) === thisWeekStart;
-  wrap.appendChild(el("div", { class: "text-center text-xs text-slate-500 pt-2" },
-    isThisWeek && pastCount < 7
-      ? doneCount + " of " + pastCount + " logged so far this week"
-      : doneCount + " of 7 logged"));
+  // Footer: only meaningful when some of the span has actually happened
+  if (elapsedCount > 0) {
+    wrap.appendChild(el("div", { class: "text-center text-xs text-slate-500 pt-2" },
+      elapsedCount < 7
+        ? doneCount + " of " + elapsedCount + " logged so far"
+        : doneCount + " of 7 logged"));
+  }
 
   return wrap;
 }
