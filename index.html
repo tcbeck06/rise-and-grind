@@ -132,12 +132,12 @@ const METCONS = {
     "Deload — 8-min AMRAP, easy:\n• 8 DB Push Press (2x25)\n• 8 Inverted Rows (shallow angle)\n• 10 Sit-ups",
   ],
   wed: [
-    "3 rounds for time (~9 min target):\n• 15 KB Swings\n• 12 Alternating Reverse Lunges\n• 9 Burpees",
-    "10-min AMRAP:\n• 10 Goblet Squats (heavy KB)\n• 15 KB Swings\n• 200m Run",
-    "5 rounds for time (cap 14 min):\n• 10 DB Front Squats (2x40)\n• 15 KB Swings\n• 200m Run",
-    "4 rounds for time:\n• 20 Walking Lunge steps (2x30)\n• 15 KB Swings\n• 10 Burpees",
-    "12-min EMOM:\n• Min 1: 15 KB Swings\n• Min 2: 12 Goblet Squats\n• Min 3: 40 Double-unders",
-    "Deload — 3 rounds for quality (no clock):\n• 10 Air Squats\n• 10 KB Swings (light)\n• 200m easy jog",
+    "3 rounds for time (~7 min target):\n• 15 KB Swings\n• 10 Burpees\n• 30s Hollow Hold",
+    "8-min AMRAP:\n• 12 KB Swings\n• 8 Burpees\n• 15 Sit-ups",
+    "5 rounds for time (cap 9 min):\n• 10 KB Swings\n• 30 Double-unders (or 60 singles)\n• 10 V-Ups",
+    "4 rounds for time (~8 min target):\n• 15 KB Swings\n• 10 Burpees\n• 20 Russian Twists",
+    "9-min EMOM:\n• Min 1: 12 Burpees\n• Min 2: 15 KB Swings\n• Min 3: 30s Hollow Hold",
+    "Deload — 3 rounds for quality (no clock):\n• 10 KB Swings (light)\n• 5 Burpees\n• 30s Plank",
   ],
   thu: [
     "HELEN variant — 3 rounds for time:\n• 400m Run\n• 21 KB Swings\n• 12 Inverted Rows (bar set low)\n\nTarget: sub 12:00",
@@ -199,7 +199,9 @@ const CYCLE = [
     cooldown: ["5 min easy walk or row", "Couch stretch — 2 min per side", "Pigeon pose — 90s per side"],
   },
   {
-    key: "tue", dayIndex: 2, title: "Run — Intervals, Tempo, or Fartlek",
+    // Slot keys are stable identifiers, not weekdays: the run slot now runs on
+    // Wednesday so the legs get 48h between heavy squats and interval work.
+    key: "tue", dayIndex: 3, title: "Run — Intervals, Tempo, or Fartlek",
     hasStrength: false, metconKey: "tue",
     warmup: [
       "Row/bike 3 min easy OR walk-jog 5 min",
@@ -209,7 +211,7 @@ const CYCLE = [
     cooldown: ["5-10 min walk", "Calf stretch — 60s per side", "Hip flexor stretch — 90s per side"],
   },
   {
-    key: "wed", dayIndex: 3, title: "Strength Upper + Short Metcon",
+    key: "wed", dayIndex: 2, title: "Strength Upper + Short Metcon",
     hasStrength: true, strengthKey: "wedLift", metconKey: "wed",
     warmup: [
       "Row/bike 3 min easy",
