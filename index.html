@@ -28,6 +28,12 @@
   /* Hide number input spinners */
   input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
   input[type=number] { -moz-appearance: textfield; }
+  /* Collapsible sections */
+  summary { list-style: none; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  .chev { transition: transform 0.15s; display: inline-flex; }
+  details[open] .chev { transform: rotate(90deg); }
+  .clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 </style>
 </head>
 <body class="bg-slate-900 text-slate-100 min-h-screen pb-24">
@@ -58,11 +64,14 @@ function saveState() {
 // STATE
 // ============================================================
 const state = {
-  view: "setup",         // setup | today | history | prs | settings
+  view: "setup",         // setup | today | week | history | prs | settings
   profile: null,         // { gender, equipment, prs }
   history: [],           // [{ id, date, wodId, wodName, description, focus, result, notes }]
   currentWod: null,      // generated but not yet logged
   inputs: { focus: "metcon", time: 30, energy: 3 },
+  selectedDate: null,    // ISO date being viewed on the Day screen; null = today
+  weekAnchor: null,      // ISO date inside the week being viewed; null = week of selectedDate/today
+  editingLog: null,      // ISO date whose log is open for editing
 };
 
 // ============================================================
@@ -573,21 +582,23 @@ const CYCLE = [
 
 const CYCLE_DAYS = 42; // 6 weeks
 
-function getCycleContext() {
+// Cycle context for ANY date, so the week view and day navigation can look
+// forwards and backwards. Math.round survives DST (a day can be 23h or 25h).
+function getCycleContextFor(dateObj) {
   if (!state.profile || !state.profile.cycleStart) return null;
-  const start = new Date(state.profile.cycleStart + "T00:00:00");
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  start.setHours(0, 0, 0, 0);
-  const daysElapsed = Math.floor((today - start) / 86400000);
+  const start = startOfDay(dateFromISO(state.profile.cycleStart));
+  const day = startOfDay(dateObj);
+  const daysElapsed = Math.round((day - start) / 86400000);
   if (daysElapsed < 0) return null;
   const cycleNum = Math.floor(daysElapsed / CYCLE_DAYS) + 1;
   const dayInCycle = daysElapsed % CYCLE_DAYS;
   const week = Math.floor(dayInCycle / 7) + 1;
-  const dayOfWeek = today.getDay();
+  const dayOfWeek = day.getDay();
   const template = CYCLE.find(d => d.dayIndex === dayOfWeek);
-  return { cycleNum, week, dayOfWeek, template, daysElapsed };
+  return { cycleNum, week, dayOfWeek, template, daysElapsed, date: day, iso: isoOf(day) };
 }
+
+function getCycleContext() { return getCycleContextFor(new Date()); }
 
 // Compute A (primary work) and B (secondary metcon, only if strength day) for today.
 function getProgrammedWorkout(ctx) {
@@ -615,6 +626,18 @@ function getProgrammedWorkout(ctx) {
     return { A: line, B: metcon };
   }
   return { A: metcon, B: null };
+}
+
+// Short one-liner for the week list: the header plus the movements, so you can
+// tell Thursday apart from Saturday without opening either.
+function workoutSummary(ctx) {
+  const w = getProgrammedWorkout(ctx);
+  const lines = w.A.split("\n").map(l => l.trim()).filter(Boolean);
+  const header = lines[0] || "";
+  const moves = lines.slice(1).filter(l => l.startsWith("\u2022")).map(l => l.slice(1).trim());
+  let out = header;
+  if (moves.length) out = /[:\u2014-]$/.test(header) ? header + " " + moves.join(", ") : header + " \u2014 " + moves.join(", ");
+  return w.B ? out + "  +  metcon" : out;
 }
 
 // ============================================================
@@ -720,7 +743,29 @@ function el(tag, attrs, children) {
 
 function setView(v) { state.view = v; render(); }
 
-function todayISO() { return new Date().toISOString().slice(0, 10); }
+// ---- dates (all local-time; never use toISOString, it shifts to UTC) ----
+const DOW_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+const DOW_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function addDays(d, n) { const x = startOfDay(d); x.setDate(x.getDate() + n); return x; }
+function isoOf(d) {
+  return d.getFullYear() + "-" +
+    String(d.getMonth() + 1).padStart(2, "0") + "-" +
+    String(d.getDate()).padStart(2, "0");
+}
+function dateFromISO(iso) { return new Date(iso + "T00:00:00"); }
+function todayISO() { return isoOf(new Date()); }
+function selectedDate() { return state.selectedDate ? dateFromISO(state.selectedDate) : startOfDay(new Date()); }
+// Monday-based week start
+function startOfWeek(d) {
+  const x = startOfDay(d);
+  const dow = x.getDay(); // 0 = Sun
+  return addDays(x, dow === 0 ? -6 : 1 - dow);
+}
+function logForDate(iso) {
+  return state.history.find(h => h.date === iso && h.programmed) || null;
+}
 
 // ============================================================
 // RENDER: SETUP
@@ -831,126 +876,127 @@ function finishSetup() {
 }
 
 // ============================================================
-// RENDER: TODAY
+// RENDER: DAY (Today / any selected day)
 // ============================================================
-function getMode() {
-  if (state.mode === "freestyle") return "freestyle";
-  return (state.profile && state.profile.cycleStart) ? "program" : "freestyle";
+function dayLabel(d) {
+  const iso = isoOf(d);
+  const t = todayISO();
+  if (iso === t) return "Today";
+  if (iso === isoOf(addDays(new Date(), 1))) return "Tomorrow";
+  if (iso === isoOf(addDays(new Date(), -1))) return "Yesterday";
+  return d.toLocaleDateString("en-US", { weekday: "long" });
+}
+
+function navArrow(dir, onclick) {
+  const b = el("button", {
+    class: "w-10 h-10 shrink-0 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 flex items-center justify-center active:scale-95 transition",
+    "aria-label": dir < 0 ? "Previous day" : "Next day",
+    onclick,
+  });
+  b.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="' +
+    (dir < 0 ? "M15 19l-7-7 7-7" : "M9 5l7 7-7 7") + '"/></svg>';
+  return b;
+}
+
+// Compact Mon–Sun strip: tap a day to jump to it. ✓ = logged.
+function renderWeekStrip(selected) {
+  const start = startOfWeek(selected);
+  const selIso = isoOf(selected);
+  const tIso = todayISO();
+  const row = el("div", { class: "flex gap-1.5" });
+  for (let i = 0; i < 7; i++) {
+    const day = addDays(start, i);
+    const iso = isoOf(day);
+    const logged = !!logForDate(iso);
+    const isSel = iso === selIso;
+    const isTdy = iso === tIso;
+    row.appendChild(el("button", {
+      class: "flex-1 rounded-lg py-1.5 border transition active:scale-95 " +
+        (isSel ? "bg-orange-600 border-orange-600" : isTdy ? "bg-slate-800 border-orange-600/60" : "bg-slate-800 border-slate-700"),
+      onclick: () => { state.selectedDate = iso; state.editingLog = null; render(); window.scrollTo(0, 0); },
+    }, [
+      el("div", { class: "text-[10px] font-bold uppercase " + (isSel ? "text-orange-100" : "text-slate-500") }, DOW_LETTERS[i]),
+      el("div", { class: "text-sm font-bold " + (isSel ? "text-white" : isTdy ? "text-orange-400" : "text-slate-300") }, String(day.getDate())),
+      el("div", { class: "text-[10px] leading-3 h-3 font-bold " + (isSel ? "text-white" : "text-emerald-400") }, logged ? "✓" : ""),
+    ]));
+  }
+  return el("div", { class: "card p-2" }, row);
 }
 
 function renderToday() {
-  // Force program view — freestyle is retired from the Today flow.
+  // Program is the only mode now; make sure a cycle exists.
   state.mode = "program";
   if (state.profile && !state.profile.cycleStart) {
     state.profile.cycleStart = todayISO();
     saveState();
   }
-  const ctx = getCycleContext();
+
+  const d = selectedDate();
+  const iso = isoOf(d);
+  const isTdy = iso === todayISO();
   const wrap = el("div", { class: "max-w-md mx-auto p-4 space-y-4" });
 
-  // Header
-  wrap.appendChild(el("div", { class: "flex items-baseline justify-between" }, [
-    el("h1", { class: "text-3xl font-black tracking-tight" }, "Today"),
-    el("span", { class: "text-sm text-slate-500" }, new Date().toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })),
+  // Header: ‹ day › with the date underneath
+  wrap.appendChild(el("div", { class: "flex items-center gap-3" }, [
+    navArrow(-1, () => { state.selectedDate = isoOf(addDays(d, -1)); state.editingLog = null; render(); }),
+    el("div", { class: "flex-1 text-center" }, [
+      el("h1", { class: "text-2xl font-black tracking-tight leading-none" }, dayLabel(d)),
+      el("div", { class: "text-xs text-slate-500 mt-1" },
+        d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })),
+    ]),
+    navArrow(1, () => { state.selectedDate = isoOf(addDays(d, 1)); state.editingLog = null; render(); }),
   ]));
 
+  if (!isTdy) {
+    wrap.appendChild(el("button", {
+      class: "text-xs text-orange-400 font-semibold w-full text-center",
+      onclick: () => { state.selectedDate = null; state.editingLog = null; render(); },
+    }, "← Back to today"));
+  }
+
+  wrap.appendChild(renderWeekStrip(d));
+
+  const ctx = getCycleContextFor(d);
   if (ctx) {
     wrap.appendChild(renderProgrammedDay(ctx));
-    return wrap;
+  } else {
+    wrap.appendChild(el("div", { class: "card p-6 text-center text-slate-400 text-sm" },
+      state.profile && state.profile.cycleStart
+        ? "This day is before your program started (" + state.profile.cycleStart + ")."
+        : "Something's off — head to Settings and check your profile."));
   }
-
-  // Fallback (should never hit — profile missing, but init should've routed to Setup)
-  wrap.appendChild(el("div", { class: "card p-6 text-center text-slate-400" },
-    "Something's off — head to Settings and check your profile."));
-  return wrap;
-
-  // Freestyle body retained below but unreachable — kept for possible future re-use.
-  const inputsCard = el("div", { class: "card p-4 space-y-4" });
-
-  // Focus
-  inputsCard.appendChild(el("div", {}, [
-    el("div", { class: "text-xs uppercase tracking-wider text-slate-400 mb-2 font-semibold" }, "Focus"),
-    el("div", { class: "flex flex-wrap gap-2" },
-      [["strength", "Strength"], ["metcon", "Metcon"], ["skill", "Skill"], ["sunday", "Sunday Prep"]].map(([key, label]) =>
-        el("button", {
-          class: "pill " + (state.inputs.focus === key ? "active" : ""),
-          onclick: () => { state.inputs.focus = key; render(); }
-        }, label))
-    ),
-  ]));
-
-  // Time
-  inputsCard.appendChild(el("div", {}, [
-    el("div", { class: "text-xs uppercase tracking-wider text-slate-400 mb-2 font-semibold" }, "Time available"),
-    el("div", { class: "flex gap-2" },
-      [15, 30, 45, 60].map(t =>
-        el("button", {
-          class: "pill flex-1 " + (state.inputs.time === t ? "active" : ""),
-          onclick: () => { state.inputs.time = t; render(); }
-        }, t + " min"))
-    ),
-  ]));
-
-  // Energy
-  inputsCard.appendChild(el("div", {}, [
-    el("div", { class: "text-xs uppercase tracking-wider text-slate-400 mb-2 font-semibold" }, "Energy (1=trashed, 5=fresh)"),
-    el("div", { class: "flex gap-2" },
-      [1, 2, 3, 4, 5].map(n =>
-        el("button", {
-          class: "pill flex-1 " + (state.inputs.energy === n ? "active" : ""),
-          onclick: () => { state.inputs.energy = n; render(); }
-        }, String(n)))
-    ),
-  ]));
-
-  // Generate
-  inputsCard.appendChild(el("button", {
-    class: "btn-primary w-full",
-    onclick: () => {
-      const wod = generateWod(state.inputs.focus, state.inputs.time);
-      if (!wod) {
-        alert("No matching WOD found. Try different focus/time, or enable more equipment in Settings.");
-        return;
-      }
-      state.currentWod = wod;
-      render();
-    }
-  }, state.currentWod ? "Generate Different WOD" : "Generate WOD"));
-
-  wrap.appendChild(inputsCard);
-
-  // Current WOD
-  if (state.currentWod) {
-    const w = state.currentWod;
-    const wodCard = el("div", { class: "card p-5 border-orange-700/40" });
-    wodCard.appendChild(el("div", { class: "flex items-center justify-between mb-2" }, [
-      el("div", { class: "text-xs uppercase tracking-wider text-orange-400 font-bold" }, w.category.toUpperCase()),
-      el("button", { class: "text-xs text-slate-500 hover:text-slate-300", onclick: () => { state.currentWod = null; render(); } }, "Clear"),
-    ]));
-    wodCard.appendChild(el("h2", { class: "text-2xl font-black mb-3" }, w.name));
-    wodCard.appendChild(el("div", { class: "wod-text text-slate-200 mb-4" }, w.description));
-    if (w.notes) {
-      wodCard.appendChild(el("div", { class: "text-sm text-slate-400 italic border-t border-slate-700 pt-3" }, "Coach notes: " + w.notes));
-    }
-    wrap.appendChild(wodCard);
-
-    // Log result
-    wrap.appendChild(renderLogForm(w));
-  }
-
   return wrap;
 }
 
 function sectionCard(title, colorClass, items) {
   const card = el("div", { class: "card p-4" });
   card.appendChild(el("div", { class: "text-xs uppercase tracking-wider font-bold mb-2 " + colorClass }, title));
+  card.appendChild(bulletList(items));
+  return card;
+}
+
+function bulletList(items) {
   const list = el("ul", { class: "space-y-1.5 text-slate-200 text-sm" });
   items.forEach(t => list.appendChild(el("li", { class: "flex gap-2" }, [
     el("span", { class: "text-slate-600 shrink-0" }, "•"),
-    el("span", { class: "flex-1" }, t),
+    el("span", { class: "flex-1 wod-text" }, t),
   ])));
-  card.appendChild(list);
-  return card;
+  return list;
+}
+
+// Collapsed by default so the workout itself is the first thing on screen.
+function collapsibleCard(title, colorClass, items, open) {
+  const box = el("details", { class: "card px-4 py-3" });
+  if (open) box.setAttribute("open", "");
+  const sum = el("summary", { class: "flex items-center gap-2 cursor-pointer" });
+  sum.appendChild(el("span", { class: "text-xs uppercase tracking-wider font-bold " + colorClass }, title));
+  sum.appendChild(el("span", { class: "text-xs text-slate-500" }, items.length + (items.length === 1 ? " step" : " steps")));
+  const chev = el("span", { class: "chev ml-auto text-slate-500" });
+  chev.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg>';
+  sum.appendChild(chev);
+  box.appendChild(sum);
+  box.appendChild(el("div", { class: "mt-3" }, bulletList(items)));
+  return box;
 }
 
 function renderProgrammedDay(ctx) {
@@ -961,17 +1007,20 @@ function renderProgrammedDay(ctx) {
 
   // Cycle status
   const status = el("div", { class: "card p-3" });
-  status.appendChild(el("div", { class: "text-xs uppercase tracking-wider text-slate-500 font-bold" },
-    "Cycle " + cycleNum + " · Week " + week + " of 6" + (isDeload ? " (Deload)" : "")));
+  status.appendChild(el("div", { class: "flex items-center gap-2" }, [
+    el("div", { class: "text-xs uppercase tracking-wider text-slate-500 font-bold" },
+      "Cycle " + cycleNum + " · Week " + week + " of 6"),
+    isDeload ? el("span", { class: "text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-sky-900/60 text-sky-300 border border-sky-700/60" }, "Deload") : null,
+  ]));
   status.appendChild(el("div", { class: "font-bold text-slate-100 mt-1" }, template.title));
   wrap.appendChild(status);
 
-  // Warmup
+  // Warm-up (collapsed)
   if (template.warmup && template.warmup.length) {
-    wrap.appendChild(sectionCard("Warm-up", "text-blue-400", template.warmup));
+    wrap.appendChild(collapsibleCard("Warm-up", "text-blue-400", template.warmup, false));
   }
 
-  // Primary work
+  // Primary work — the hero card
   const primary = el("div", { class: "card p-5 border-orange-700/40" });
   primary.appendChild(el("div", { class: "text-xs uppercase tracking-wider text-orange-400 font-bold mb-3" }, "Workout"));
   primary.appendChild(el("div", { class: "wod-text text-slate-100 font-semibold" }, (workout.B ? "A. " : "") + workout.A));
@@ -981,35 +1030,74 @@ function renderProgrammedDay(ctx) {
   }
   wrap.appendChild(primary);
 
-  // Cooldown
+  // Cool-down (collapsed)
   if (template.cooldown && template.cooldown.length) {
-    wrap.appendChild(sectionCard("Cool-down", "text-emerald-400", template.cooldown));
+    wrap.appendChild(collapsibleCard("Cool-down", "text-emerald-400", template.cooldown, false));
   }
 
-  // Log form
+  // Log / logged state
   wrap.appendChild(renderProgramLogForm(ctx));
 
   return wrap;
 }
 
 function renderProgramLogForm(ctx) {
-  const card = el("div", { class: "card p-4 space-y-3" });
-  card.appendChild(el("h3", { class: "text-lg font-bold" }, "Log workout"));
+  const iso = ctx.iso;
+  const existing = logForDate(iso);
+  const isFuture = iso > todayISO();
+  const editing = state.editingLog === iso;
 
-  const fields = { result: "", notes: "" };
+  // Future day, nothing logged — nothing to do yet.
+  if (isFuture && !existing && !editing) {
+    return el("div", { class: "card p-4 text-center text-slate-500 text-sm" },
+      "Coming up. You can log this once the day arrives.");
+  }
+
+  // Already logged and not editing — show what you did.
+  if (existing && !editing) {
+    const card = el("div", { class: "card p-4 border-emerald-700/50 space-y-3" });
+    card.appendChild(el("div", { class: "flex items-center gap-2" }, [
+      el("span", { class: "text-emerald-400 font-black" }, "✓"),
+      el("span", { class: "font-bold text-emerald-400" }, "Logged"),
+    ]));
+    card.appendChild(el("div", { class: "text-slate-100 wod-text font-semibold" }, existing.result));
+    if (existing.notes) card.appendChild(el("div", { class: "text-sm text-slate-400 italic wod-text" }, existing.notes));
+    card.appendChild(el("div", { class: "flex gap-2 pt-1" }, [
+      el("button", { class: "btn-ghost flex-1", onclick: () => { state.editingLog = iso; render(); } }, "Edit"),
+      el("button", {
+        class: "btn-ghost flex-1 text-slate-500",
+        onclick: () => {
+          if (!confirm("Delete this log?")) return;
+          state.history = state.history.filter(h => h.id !== existing.id);
+          saveState();
+          render();
+        }
+      }, "Delete"),
+    ]));
+    return card;
+  }
+
+  // Form (new log, or editing an existing one)
+  const card = el("div", { class: "card p-4 space-y-3" });
+  card.appendChild(el("h3", { class: "text-lg font-bold" }, existing ? "Edit log" : "Log workout"));
+
+  const fields = { result: existing ? existing.result : "", notes: existing ? existing.notes || "" : "" };
   card.appendChild(el("textarea", {
     placeholder: "Results (e.g. 245x5, 9:14 AMRAP, 5x400 @ 1:38)",
     rows: "2",
+    value: fields.result,
     class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-full text-slate-100 resize-none",
     oninput: (e) => fields.result = e.target.value
   }));
   card.appendChild(el("textarea", {
     placeholder: "Notes (felt strong, scaled X, weather, etc.)",
     rows: "2",
+    value: fields.notes,
     class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-full text-slate-100 resize-none",
     oninput: (e) => fields.notes = e.target.value
   }));
-  card.appendChild(el("button", {
+
+  const save = el("button", {
     class: "btn-primary w-full",
     onclick: () => {
       if (!fields.result.trim() && !fields.notes.trim()) {
@@ -1017,22 +1105,40 @@ function renderProgramLogForm(ctx) {
       }
       const { cycleNum, week, template } = ctx;
       const workout = getProgrammedWorkout(ctx);
-      state.history.unshift({
-        id: "h_" + Date.now(),
-        date: todayISO(),
-        wodId: "program_" + template.key + "_c" + cycleNum + "w" + week,
-        wodName: "C" + cycleNum + " W" + week + " · " + template.title,
-        description: (workout.B ? "A. " : "") + workout.A + (workout.B ? "\n\nB. " + workout.B : ""),
-        focus: "program",
-        result: fields.result.trim() || "completed",
-        notes: fields.notes.trim(),
-        programmed: true,
-      });
+      const description = (workout.B ? "A. " : "") + workout.A + (workout.B ? "\n\nB. " + workout.B : "");
+      if (existing) {
+        existing.result = fields.result.trim() || "completed";
+        existing.notes = fields.notes.trim();
+      } else {
+        state.history.unshift({
+          id: "h_" + Date.now(),
+          date: iso,
+          wodId: "program_" + template.key + "_c" + cycleNum + "w" + week,
+          wodName: "C" + cycleNum + " W" + week + " · " + template.title,
+          description: description,
+          focus: "program",
+          result: fields.result.trim() || "completed",
+          notes: fields.notes.trim(),
+          programmed: true,
+        });
+        state.history.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+      }
+      state.editingLog = null;
       saveState();
       render();
       window.scrollTo(0, 0);
     }
-  }, "Save & Done"));
+  }, existing ? "Save changes" : "Save & Done");
+
+  if (existing) {
+    card.appendChild(el("div", { class: "flex gap-2" }, [
+      el("button", { class: "btn-ghost flex-1", onclick: () => { state.editingLog = null; render(); } }, "Cancel"),
+      save,
+    ]));
+    save.className = "btn-primary flex-1";
+  } else {
+    card.appendChild(save);
+  }
   return card;
 }
 
@@ -1074,6 +1180,108 @@ function renderLogForm(wod) {
     }
   }, "Save & Done"));
   return card;
+}
+
+// ============================================================
+// RENDER: WEEK
+// ============================================================
+function renderWeek() {
+  const anchor = state.weekAnchor ? dateFromISO(state.weekAnchor) : selectedDate();
+  const start = startOfWeek(anchor);
+  const end = addDays(start, 6);
+  const tIso = todayISO();
+  const wrap = el("div", { class: "max-w-md mx-auto p-4 space-y-3" });
+
+  const sameMonth = start.getMonth() === end.getMonth();
+  const range = start.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " – " +
+    end.toLocaleDateString("en-US", sameMonth ? { day: "numeric" } : { month: "short", day: "numeric" });
+
+  // Header + week navigation
+  wrap.appendChild(el("div", { class: "flex items-center gap-3 mb-1" }, [
+    navArrow(-1, () => { state.weekAnchor = isoOf(addDays(start, -7)); render(); }),
+    el("div", { class: "flex-1 text-center" }, [
+      el("h1", { class: "text-2xl font-black tracking-tight leading-none" }, "Week"),
+      el("div", { class: "text-xs text-slate-500 mt-1" }, range),
+    ]),
+    navArrow(1, () => { state.weekAnchor = isoOf(addDays(start, 7)); render(); }),
+  ]));
+
+  const thisWeekStart = isoOf(startOfWeek(new Date()));
+  if (isoOf(start) !== thisWeekStart) {
+    wrap.appendChild(el("button", {
+      class: "text-xs text-orange-400 font-semibold w-full text-center",
+      onclick: () => { state.weekAnchor = null; state.selectedDate = null; render(); },
+    }, "← Back to this week"));
+  }
+
+  // Cycle banner — covers the case where a 6-week block rolls over mid-week
+  const ctxs = [];
+  for (let i = 0; i < 7; i++) ctxs.push(getCycleContextFor(addDays(start, i)));
+  const live = ctxs.filter(Boolean);
+  if (live.length) {
+    const first = live[0], last = live[live.length - 1];
+    let label = "Cycle " + first.cycleNum + " · Week " + first.week + " of 6";
+    if (first.cycleNum !== last.cycleNum) label = "Cycle " + first.cycleNum + " → " + last.cycleNum;
+    else if (first.week !== last.week) label = "Cycle " + first.cycleNum + " · Week " + first.week + " → " + last.week + " of 6";
+    const deload = live.some(c => c.week === 6);
+    wrap.appendChild(el("div", { class: "card p-3 flex items-center gap-2" }, [
+      el("div", { class: "text-xs uppercase tracking-wider text-slate-500 font-bold" }, label),
+      deload ? el("span", { class: "text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-sky-900/60 text-sky-300 border border-sky-700/60" }, "Deload") : null,
+    ]));
+  }
+
+  // Day rows
+  let doneCount = 0, pastCount = 0;
+  for (let i = 0; i < 7; i++) {
+    const day = addDays(start, i);
+    const iso = isoOf(day);
+    const ctx = ctxs[i];
+    const logged = logForDate(iso);
+    const isTdy = iso === tIso;
+    const isPast = iso < tIso;
+    if (logged) doneCount++;
+    if (isPast || isTdy) pastCount++;
+
+    const rightBadge = logged
+      ? el("span", { class: "text-emerald-400 font-black text-lg leading-none" }, "✓")
+      : isTdy
+        ? el("span", { class: "text-[9px] uppercase font-black tracking-wide text-orange-400" }, "Today")
+        : isPast
+          ? el("span", { class: "text-slate-700 font-bold" }, "–")
+          : null;
+
+    const row = el("button", {
+      class: "card w-full text-left p-3 flex gap-3 items-start active:scale-[0.99] transition " +
+        (isTdy ? "border-orange-600/70 bg-slate-800/80" : "") + (logged ? " opacity-90" : ""),
+      onclick: () => {
+        state.selectedDate = iso;
+        state.weekAnchor = null;
+        state.editingLog = null;
+        setView("today");
+        window.scrollTo(0, 0);
+      },
+    }, [
+      el("div", { class: "w-10 shrink-0 text-center" }, [
+        el("div", { class: "text-[10px] uppercase font-bold " + (isTdy ? "text-orange-400" : "text-slate-500") }, DOW_SHORT[i]),
+        el("div", { class: "text-xl font-black leading-none mt-0.5 " + (isTdy ? "text-orange-400" : "text-slate-200") }, String(day.getDate())),
+      ]),
+      el("div", { class: "flex-1 min-w-0" }, [
+        el("div", { class: "font-bold text-sm leading-snug text-slate-100" }, ctx ? ctx.template.title : "Before program start"),
+        el("div", { class: "text-xs text-slate-400 mt-1 clamp2" }, ctx ? workoutSummary(ctx) : "—"),
+        logged ? el("div", { class: "text-xs text-emerald-400/90 mt-1 clamp2 font-semibold" }, logged.result) : null,
+      ]),
+      el("div", { class: "shrink-0 w-12 text-right pt-1" }, rightBadge),
+    ]);
+    wrap.appendChild(row);
+  }
+
+  const isThisWeek = isoOf(start) === thisWeekStart;
+  wrap.appendChild(el("div", { class: "text-center text-xs text-slate-500 pt-2" },
+    isThisWeek && pastCount < 7
+      ? doneCount + " of " + pastCount + " logged so far this week"
+      : doneCount + " of 7 logged"));
+
+  return wrap;
 }
 
 // ============================================================
@@ -1211,6 +1419,8 @@ function renderSettings() {
         if (!confirm("Restart the cycle from today? Your workout history is kept.")) return;
         state.profile.cycleStart = todayISO();
         state.mode = "program";
+        state.selectedDate = null;
+        state.weekAnchor = null;
         saveState();
         render();
       }
@@ -1247,7 +1457,7 @@ function renderSettings() {
   wrap.appendChild(resetCard);
 
   // About
-  wrap.appendChild(el("div", { class: "text-center text-xs text-slate-600 pt-4" }, "Rise &amp; Grind v1 — today's workout, one screen · 100% offline"));
+  wrap.appendChild(el("div", { class: "text-center text-xs text-slate-600 pt-4" }, "Rise &amp; Grind v2 — your week at a glance · 100% offline"));
 
   return wrap;
 }
@@ -1259,6 +1469,7 @@ function renderNav() {
   const nav = el("nav", { class: "fixed bottom-0 inset-x-0 bg-slate-900/95 backdrop-blur border-t border-slate-800 px-2 py-2 flex" });
   const items = [
     ["today", "Today", "M3 12l9-9 9 9M5 10v10h14V10"],
+    ["week", "Week", "M8 3v4M16 3v4M4 10h16M5 5h14a1 1 0 011 1v13a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1z"],
     ["history", "History", "M12 8v4l3 3M21 12a9 9 0 11-18 0 9 9 0 0118 0z"],
     ["prs", "PRs", "M3 17l6-6 4 4 8-8"],
     ["settings", "Settings", "M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065zM15 12a3 3 0 11-6 0 3 3 0 016 0z"],
@@ -1267,7 +1478,13 @@ function renderNav() {
     const active = state.view === key;
     const btn = el("button", {
       class: "flex-1 flex flex-col items-center gap-1 py-1 " + (active ? "text-orange-500" : "text-slate-500"),
-      onclick: () => setView(key),
+      onclick: () => {
+        if (key === "today") state.selectedDate = null;
+        if (key === "week") state.weekAnchor = null;
+        state.editingLog = null;
+        setView(key);
+        window.scrollTo(0, 0);
+      },
     });
     btn.innerHTML = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg><span class="text-[11px] font-semibold">${label}</span>`;
     nav.appendChild(btn);
@@ -1284,6 +1501,7 @@ function render() {
   let view;
   if (state.view === "setup") view = renderSetup();
   else if (state.view === "today") view = renderToday();
+  else if (state.view === "week") view = renderWeek();
   else if (state.view === "history") view = renderHistory();
   else if (state.view === "prs") view = renderPRs();
   else if (state.view === "settings") view = renderSettings();
