@@ -65,345 +65,12 @@ function saveState() {
 // ============================================================
 const state = {
   view: "setup",         // setup | today | week | history | prs | settings
-  profile: null,         // { gender, equipment, prs }
+  profile: null,         // { gender, prs }
   history: [],           // [{ id, date, wodId, wodName, description, focus, result, notes }]
-  currentWod: null,      // generated but not yet logged
-  inputs: { focus: "metcon", time: 30, energy: 3 },
   selectedDate: null,    // ISO date being viewed on the Day screen; null = today
   weekAnchor: null,      // ISO date inside the week being viewed; null = week of selectedDate/today
   editingLog: null,      // ISO date whose log is open for editing
 };
-
-// ============================================================
-// WOD LIBRARY
-// ============================================================
-// equipment keys: barbell, plates, rack, db, kb, platform, pullupBar, rings, rower, bike, jumpRope, run, box, wallBall
-// scaling.basis: which 1RM to use; weight = min(rx, pct * basisPR); if no PR, fall back to rx
-// resultType: time | rounds | weight | distance | quality
-const WODS = [
-  // ---------- THE GIRLS ----------
-  { id: "fran", name: "Fran", category: "girl", focus: "metcon", timeMin: 4, timeMax: 12,
-    equipment: ["barbell", "pullupBar"],
-    description: "21-15-9 reps for time:\n• Thrusters @ {wt}\n• Pull-ups",
-    scaling: { wt: { rxM: 95, rxF: 65, pct: 0.65, basis: "pressStrict" } },
-    resultType: "time",
-    notes: "Sub for pull-ups: ring rows or jumping pull-ups. Goal is unbroken thrusters round 1." },
-
-  { id: "grace", name: "Grace", category: "girl", focus: "metcon", timeMin: 2, timeMax: 10,
-    equipment: ["barbell"],
-    description: "30 Clean and Jerks for time @ {wt}",
-    scaling: { wt: { rxM: 135, rxF: 95, pct: 0.55, basis: "clean" } },
-    resultType: "time",
-    notes: "Power clean + push jerk is fine. Sprint pace." },
-
-  { id: "isabel", name: "Isabel", category: "girl", focus: "metcon", timeMin: 2, timeMax: 10,
-    equipment: ["barbell", "platform"],
-    description: "30 Snatches for time @ {wt}",
-    scaling: { wt: { rxM: 135, rxF: 95, pct: 0.65, basis: "snatch" } },
-    resultType: "time",
-    notes: "Power snatch. Drop and reset every rep." },
-
-  { id: "elizabeth", name: "Elizabeth", category: "girl", focus: "metcon", timeMin: 5, timeMax: 18,
-    equipment: ["barbell", "rings"],
-    description: "21-15-9 reps for time:\n• Cleans @ {wt}\n• Ring Dips",
-    scaling: { wt: { rxM: 135, rxF: 95, pct: 0.6, basis: "clean" } },
-    resultType: "time",
-    notes: "Sub ring dips: bench dips or push-ups (2:1)." },
-
-  { id: "diane", name: "Diane", category: "girl", focus: "metcon", timeMin: 3, timeMax: 12,
-    equipment: ["barbell"],
-    description: "21-15-9 reps for time:\n• Deadlifts @ {wt}\n• Handstand Push-ups",
-    scaling: { wt: { rxM: 225, rxF: 155, pct: 0.55, basis: "deadlift" } },
-    resultType: "time",
-    notes: "Sub HSPU: pike push-ups or DB strict press (2:1)." },
-
-  { id: "helen", name: "Helen", category: "girl", focus: "metcon", timeMin: 7, timeMax: 18,
-    equipment: ["kb", "pullupBar", "run"],
-    description: "3 rounds for time:\n• 400m Run\n• 21 Kettlebell Swings @ {wt}\n• 12 Pull-ups",
-    scaling: { wt: { rxM: 53, rxF: 35, pct: 1, basis: "kb" } },
-    resultType: "time",
-    notes: "Sub run: 500m row or 30 cal bike. Sub pull-ups: ring rows." },
-
-  { id: "cindy", name: "Cindy", category: "girl", focus: "metcon", timeMin: 20, timeMax: 20,
-    equipment: ["pullupBar"],
-    description: "20 min AMRAP:\n• 5 Pull-ups\n• 10 Push-ups\n• 15 Air Squats",
-    scaling: {},
-    resultType: "rounds",
-    notes: "Pace it. Goal: 20+ rounds. Sub pull-ups: ring rows." },
-
-  { id: "mary", name: "Mary", category: "girl", focus: "metcon", timeMin: 20, timeMax: 20,
-    equipment: ["pullupBar"],
-    description: "20 min AMRAP:\n• 5 Handstand Push-ups\n• 10 Pistol Squats (alternating)\n• 15 Pull-ups",
-    scaling: {},
-    resultType: "rounds",
-    notes: "Sub HSPU: pike push-ups. Sub pistols: split squats." },
-
-  { id: "annie", name: "Annie", category: "girl", focus: "metcon", timeMin: 5, timeMax: 18,
-    equipment: ["jumpRope"],
-    description: "50-40-30-20-10 reps for time:\n• Double-unders\n• Sit-ups",
-    scaling: {},
-    resultType: "time",
-    notes: "Sub DUs: 2x singles or 30s hard rope work per round." },
-
-  { id: "karen", name: "Karen", category: "girl", focus: "metcon", timeMin: 5, timeMax: 15,
-    equipment: ["wallBall"],
-    description: "150 Wall Balls for time @ {wt} to 10ft target",
-    scaling: { wt: { rxM: 20, rxF: 14, pct: 1, basis: "wallBall" } },
-    resultType: "time",
-    notes: "Sub: DB thrusters @ light weight. Break early, don't grind." },
-
-  { id: "jackie", name: "Jackie", category: "girl", focus: "metcon", timeMin: 6, timeMax: 18,
-    equipment: ["barbell", "rower", "pullupBar"],
-    description: "For time:\n• 1000m Row\n• 50 Thrusters @ {wt}\n• 30 Pull-ups",
-    scaling: { wt: { rxM: 45, rxF: 35, pct: 1, basis: "barbell" } },
-    resultType: "time",
-    notes: "Empty bar thrusters — the row sets you up to fail. Pace the row." },
-
-  { id: "nancy", name: "Nancy", category: "girl", focus: "metcon", timeMin: 12, timeMax: 25,
-    equipment: ["barbell", "rack", "run"],
-    description: "5 rounds for time:\n• 400m Run\n• 15 Overhead Squats @ {wt}",
-    scaling: { wt: { rxM: 95, rxF: 65, pct: 0.5, basis: "snatch" } },
-    resultType: "time",
-    notes: "OHS will smoke you. Sub run: 500m row." },
-
-  // ---------- HEROES ----------
-  { id: "murph", name: "Murph", category: "hero", focus: "metcon", timeMin: 35, timeMax: 70,
-    equipment: ["pullupBar", "run"],
-    description: "For time (with vest if you have one):\n• 1 mile Run\n• 100 Pull-ups\n• 200 Push-ups\n• 300 Air Squats\n• 1 mile Run",
-    scaling: {},
-    resultType: "time",
-    notes: "Partition the middle however you want (e.g., 20 rounds of 5/10/15). No vest = no problem." },
-
-  { id: "dt", name: "DT", category: "hero", focus: "metcon", timeMin: 8, timeMax: 20,
-    equipment: ["barbell"],
-    description: "5 rounds for time:\n• 12 Deadlifts @ {wt}\n• 9 Hang Power Cleans @ {wt}\n• 6 Push Jerks @ {wt}",
-    scaling: { wt: { rxM: 155, rxF: 105, pct: 0.65, basis: "clean" } },
-    resultType: "time",
-    notes: "Push jerk is the limiter. Cycle the bar in big sets early." },
-
-  { id: "jt", name: "JT", category: "hero", focus: "metcon", timeMin: 8, timeMax: 25,
-    equipment: ["rings"],
-    description: "21-15-9 reps for time:\n• Handstand Push-ups\n• Ring Dips\n• Push-ups",
-    scaling: {},
-    resultType: "time",
-    notes: "Pure pressing volume. Sub ring dips: bench dips. Sub HSPU: pike push-ups." },
-
-  { id: "kalsu", name: "Kalsu", category: "hero", focus: "metcon", timeMin: 18, timeMax: 35,
-    equipment: ["barbell", "rack"],
-    description: "100 Thrusters @ {wt} for time.\nEMOM start with 5 burpees before continuing thrusters.",
-    scaling: { wt: { rxM: 135, rxF: 95, pct: 0.55, basis: "pressStrict" } },
-    resultType: "time",
-    notes: "Brutal. Scale weight aggressively. If you don't finish thrusters in the minute, do the burpees and continue." },
-
-  { id: "tommyV", name: "Tommy V", category: "hero", focus: "metcon", timeMin: 15, timeMax: 30,
-    equipment: ["barbell", "rope"],
-    description: "21-15-9 reps for time:\n• Thrusters @ {wt}\n• Rope Climbs (15ft)",
-    scaling: { wt: { rxM: 115, rxF: 75, pct: 0.6, basis: "pressStrict" } },
-    resultType: "time",
-    notes: "No rope? Sub strict pull-ups (3:1) or 30s dead hang per climb." },
-
-  // ---------- STRENGTH (singles or sets) ----------
-  { id: "back-squat-5x5", name: "Back Squat 5x5", category: "strength", focus: "strength", timeMin: 30, timeMax: 50,
-    equipment: ["barbell", "rack"],
-    description: "5 sets of 5 reps:\n• Back Squat @ {wt}\n\nWorking weight (after warm-up). Rest 2-3 min between sets.",
-    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.78, basis: "backSquat" } },
-    resultType: "weight",
-    notes: "If all 25 reps go up clean, add 5–10lb next session." },
-
-  { id: "front-squat-5x3", name: "Front Squat 5x3", category: "strength", focus: "strength", timeMin: 25, timeMax: 45,
-    equipment: ["barbell", "rack"],
-    description: "5 sets of 3 reps:\n• Front Squat @ {wt}\n\nRest 2 min between sets.",
-    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.82, basis: "frontSquat" } },
-    resultType: "weight",
-    notes: "Elbows high. Treat the last set as the top set." },
-
-  { id: "deadlift-5x3", name: "Deadlift 5x3", category: "strength", focus: "strength", timeMin: 25, timeMax: 45,
-    equipment: ["barbell", "platform"],
-    description: "5 sets of 3 reps:\n• Deadlift @ {wt}\n\nReset every rep. Rest 2-3 min.",
-    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.8, basis: "deadlift" } },
-    resultType: "weight",
-    notes: "Singles, not touch-and-go. Quality over numbers." },
-
-  { id: "press-5x5", name: "Strict Press 5x5", category: "strength", focus: "strength", timeMin: 25, timeMax: 40,
-    equipment: ["barbell", "rack"],
-    description: "5 sets of 5 reps:\n• Strict Overhead Press @ {wt}\n\nNo dip, no drive. Rest 2 min.",
-    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.78, basis: "pressStrict" } },
-    resultType: "weight",
-    notes: "Hardest small lift. Patience pays off." },
-
-  { id: "bench-5x5", name: "Bench Press 5x5", category: "strength", focus: "strength", timeMin: 25, timeMax: 40,
-    equipment: ["barbell", "rack"],
-    description: "5 sets of 5 reps:\n• Bench Press @ {wt}\n\nRest 2-3 min.",
-    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.78, basis: "bench" } },
-    resultType: "weight",
-    notes: "Pause briefly on chest if no spotter. Conservative load." },
-
-  { id: "clean-emom", name: "Clean EMOM", category: "strength", focus: "strength", timeMin: 12, timeMax: 12,
-    equipment: ["barbell", "platform"],
-    description: "EMOM 12 minutes:\n• 1 Squat Clean @ {wt}",
-    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.75, basis: "clean" } },
-    resultType: "weight",
-    notes: "Touch the floor every rep. Add 5lb every 3 minutes if it's moving fast." },
-
-  { id: "snatch-complex", name: "Snatch Complex", category: "strength", focus: "strength", timeMin: 25, timeMax: 40,
-    equipment: ["barbell", "platform"],
-    description: "Every 2 min x 6:\n• 1 Power Snatch + 1 Hang Squat Snatch + 1 OHS @ {wt}",
-    scaling: { wt: { rxM: 0, rxF: 0, pct: 0.7, basis: "snatch" } },
-    resultType: "weight",
-    notes: "Build over the 6 sets. Form > weight." },
-
-  { id: "find-1rm", name: "Find Today's 1RM", category: "strength", focus: "strength", timeMin: 35, timeMax: 60,
-    equipment: ["barbell", "rack"],
-    description: "Build to a heavy single (today's max) on:\n• Back Squat OR Deadlift OR Clean (pick one)\n\nWorking sets after warm-up: 90% x 1, 95% x 1, then attempts.",
-    scaling: {},
-    resultType: "weight",
-    notes: "Not a true 1RM — just today's heavy. If a rep slows down, stop." },
-
-  // ---------- TEMPLATED METCONS (no name) ----------
-  { id: "metcon-kbs-bj-run", name: "5 RFT", category: "metcon", focus: "metcon", timeMin: 15, timeMax: 30,
-    equipment: ["kb", "box", "run"],
-    description: "5 rounds for time:\n• 400m Run\n• 15 Kettlebell Swings @ {wt}\n• 12 Box Jumps (24/20)",
-    scaling: { wt: { rxM: 53, rxF: 35, pct: 1, basis: "kb" } },
-    resultType: "time",
-    notes: "Sub run: 500m row or 1:30 air bike. Sub box: jumping lunges." },
-
-  { id: "metcon-db-thruster-burpee", name: "21-15-9 DB Thruster / Burpee", category: "metcon", focus: "metcon", timeMin: 6, timeMax: 16,
-    equipment: ["db"],
-    description: "21-15-9 reps for time:\n• DB Thrusters @ {wt} (each hand)\n• Burpees over the DBs",
-    scaling: { wt: { rxM: 50, rxF: 35, pct: 1, basis: "db" } },
-    resultType: "time",
-    notes: "Bicep stamp on every burpee. Two DBs in racked position for thrusters." },
-
-  { id: "metcon-press-pushup-squat", name: "20min AMRAP Press/Push/Squat", category: "metcon", focus: "metcon", timeMin: 20, timeMax: 20,
-    equipment: ["barbell"],
-    description: "20 min AMRAP:\n• 5 Strict Press @ {wt}\n• 10 Push-ups\n• 15 Air Squats",
-    scaling: { wt: { rxM: 95, rxF: 65, pct: 0.6, basis: "pressStrict" } },
-    resultType: "rounds",
-    notes: "Steady. Goal: 12+ rounds." },
-
-  { id: "metcon-power-clean-burpee", name: "EMOM 10: PC + Burpees", category: "metcon", focus: "metcon", timeMin: 10, timeMax: 10,
-    equipment: ["barbell"],
-    description: "EMOM 10 minutes:\n• 3 Power Cleans @ {wt}\n• 5 Burpees",
-    scaling: { wt: { rxM: 155, rxF: 105, pct: 0.7, basis: "clean" } },
-    resultType: "quality",
-    notes: "Stay ahead of the clock. If you can't finish in :45, scale weight." },
-
-  { id: "metcon-death-by-burpees", name: "Death by Burpees", category: "metcon", focus: "metcon", timeMin: 8, timeMax: 20,
-    equipment: [],
-    description: "Min 1: 1 burpee\nMin 2: 2 burpees\n... continue adding 1 per minute until you can't complete in the minute.",
-    scaling: {},
-    resultType: "rounds",
-    notes: "Score = last completed minute. Most people fail around min 14-18." },
-
-  { id: "metcon-tabata-mash", name: "Tabata Mash", category: "metcon", focus: "metcon", timeMin: 16, timeMax: 16,
-    equipment: ["jumpRope", "wallBall"],
-    description: "Tabata (8 rounds, 20s on / 10s off) on each, in order:\n• Air Squats\n• Sit-ups\n• Push-ups\n• Jump Rope (singles)",
-    scaling: {},
-    resultType: "rounds",
-    notes: "Score = lowest single round across all 4 movements. 1 min rest between movements." },
-
-  { id: "metcon-chipper", name: "Garage Chipper", category: "metcon", focus: "metcon", timeMin: 15, timeMax: 30,
-    equipment: ["barbell", "kb", "rower"],
-    description: "For time:\n• 50 cal Row\n• 40 KB Swings @ {kbWt}\n• 30 Push-ups\n• 20 Front Squats @ {fsWt}\n• 10 Burpee Pull-ups",
-    scaling: {
-      kbWt: { rxM: 53, rxF: 35, pct: 1, basis: "kb" },
-      fsWt: { rxM: 135, rxF: 95, pct: 0.55, basis: "frontSquat" }
-    },
-    resultType: "time",
-    notes: "Pace the row — don't redline early. Pull-ups optional if no bar." },
-
-  { id: "metcon-running-clock", name: "Running Clock Pyramid", category: "metcon", focus: "metcon", timeMin: 20, timeMax: 20,
-    equipment: ["db", "rower"],
-    description: "Running clock 20 min:\n• 0-5 min: max cal row\n• 5-10 min: max DB snatches @ {wt} (alternating)\n• 10-15 min: max burpees\n• 15-20 min: max air squats\n\nScore = total reps + cals.",
-    scaling: { wt: { rxM: 50, rxF: 35, pct: 1, basis: "db" } },
-    resultType: "rounds",
-    notes: "1 min transition? No. Go straight through." },
-
-  { id: "metcon-emom-grunt", name: "30 min EMOM Grunt", category: "metcon", focus: "metcon", timeMin: 30, timeMax: 30,
-    equipment: ["kb", "db", "rower"],
-    description: "EMOM 30 minutes (rotate):\n• Min 1: 15 cal Row\n• Min 2: 12 DB Push Press @ {wt}\n• Min 3: 15 KB Swings @ {kbWt}\n\nRepeat 10x.",
-    scaling: {
-      wt: { rxM: 50, rxF: 35, pct: 1, basis: "db" },
-      kbWt: { rxM: 53, rxF: 35, pct: 1, basis: "kb" }
-    },
-    resultType: "quality",
-    notes: "Built to be sustainable. If you fall behind, keep moving and scale next round." },
-
-  { id: "metcon-21s", name: "21s", category: "metcon", focus: "metcon", timeMin: 8, timeMax: 18,
-    equipment: ["barbell", "kb"],
-    description: "21-15-9 for time:\n• Deadlifts @ {wt}\n• KB Swings @ {kbWt}",
-    scaling: {
-      wt: { rxM: 225, rxF: 155, pct: 0.5, basis: "deadlift" },
-      kbWt: { rxM: 53, rxF: 35, pct: 1, basis: "kb" }
-    },
-    resultType: "time",
-    notes: "Hinge volume. Keep the back tight." },
-
-  // ---------- SKILL DAYS ----------
-  { id: "skill-handstand", name: "Handstand Skill", category: "skill", focus: "skill", timeMin: 25, timeMax: 40,
-    equipment: [],
-    description: "Skill block (no clock):\n• 5 min wall-walks practice\n• 5 min handstand holds (against wall)\n• 5 min kick-up practice (free standing)\n• Finisher: 3 rounds of 30s HS hold + 10 push-ups",
-    scaling: {},
-    resultType: "quality",
-    notes: "Quality reps. Stop before form breaks down." },
-
-  { id: "skill-doubleunder", name: "Double-Under Skill", category: "skill", focus: "skill", timeMin: 20, timeMax: 30,
-    equipment: ["jumpRope"],
-    description: "Skill block:\n• 3 min single-under warmup\n• 5 sets x 30s max DUs (rest 30s)\n• 10 sets x 10 DUs (rest as needed)\n• Finisher: 100 DUs for time",
-    scaling: {},
-    resultType: "time",
-    notes: "Stay tall. Wrists, not shoulders." },
-
-  { id: "skill-oly", name: "Olympic Lift Technique", category: "skill", focus: "skill", timeMin: 30, timeMax: 50,
-    equipment: ["barbell", "platform"],
-    description: "Skill / light technique:\n• 5x3 Snatch high pull (light)\n• 5x3 Hang power snatch (light)\n• 5x3 Snatch balance\n• Build to a moderate full snatch single",
-    scaling: {},
-    resultType: "weight",
-    notes: "Form session, not a max effort. Empty bar to maybe 70%." },
-
-  { id: "skill-pistol", name: "Pistol Squat Skill", category: "skill", focus: "skill", timeMin: 20, timeMax: 30,
-    equipment: [],
-    description: "Skill block:\n• 5 min ankle/hip mobility\n• 5x5 each leg: assisted pistol (hold rack/post)\n• 5x3 each leg: box pistol (sit + stand)\n• Finisher: max unbroken pistols each leg",
-    scaling: {},
-    resultType: "rounds",
-    notes: "Knee tracks over toe, heel stays down." },
-
-  // ---------- SUNDAY PREP / AEROBIC ----------
-  { id: "sunday-row-z2", name: "Z2 Row", category: "aerobic", focus: "sunday", timeMin: 30, timeMax: 45,
-    equipment: ["rower"],
-    description: "Steady-state row, 30-45 min.\n• Target: nasal breathing the whole time\n• Pace: 2:15-2:30 / 500m for most\n• Score = total meters",
-    scaling: {},
-    resultType: "distance",
-    notes: "Conversation pace. If you can't talk, slow down." },
-
-  { id: "sunday-mobility", name: "Mobility + Drills", category: "aerobic", focus: "sunday", timeMin: 30, timeMax: 45,
-    equipment: [],
-    description: "Active recovery:\n• 10 min: hip/ankle/t-spine flow\n• 10 min: shoulder + lat work\n• 10 min: light skill (pick one weak movement, drill technique only)\n• Finish: 5 min walk or easy row",
-    scaling: {},
-    resultType: "quality",
-    notes: "No load, no clock. Move and breathe." },
-
-  { id: "sunday-long-emom", name: "Long Easy EMOM", category: "aerobic", focus: "sunday", timeMin: 30, timeMax: 40,
-    equipment: ["kb", "rower"],
-    description: "EMOM 30 minutes (rotate):\n• Min 1: 12 cal row (easy)\n• Min 2: 15 KB swings @ light weight\n• Min 3: 30s plank\n\nRepeat 10x.",
-    scaling: {},
-    resultType: "quality",
-    notes: "Stay aerobic. Each minute should end with 20s+ rest. Heavy = wrong." },
-
-  { id: "sunday-walk-mobility", name: "Walk + Stretch", category: "aerobic", focus: "sunday", timeMin: 30, timeMax: 60,
-    equipment: ["run"],
-    description: "Easy aerobic + mobility:\n• 30-60 min walk (outside if possible)\n• Followed by 10 min full-body stretch (couch stretch, pigeon, doorway pec, t-spine on foam)",
-    scaling: {},
-    resultType: "quality",
-    notes: "Lowest stress option. Use this when you're beat up." },
-
-  { id: "sunday-aerobic-chipper", name: "Aerobic Chipper", category: "aerobic", focus: "sunday", timeMin: 25, timeMax: 40,
-    equipment: ["rower", "kb", "jumpRope"],
-    description: "For time at moderate pace (NOT max effort):\n• 2000m Row\n• 100 KB Swings @ {wt} (light)\n• 200 single-under jump rope\n• 50 air squats\n• 1000m Row",
-    scaling: { wt: { rxM: 35, rxF: 26, pct: 1, basis: "kb" } },
-    resultType: "time",
-    notes: "Should feel like you could go 50% longer. Not a Saturday WOD." },
-];
 
 // ============================================================
 // PROGRAM CYCLE (6-day hybrid, 6-week block, deload wk 6, lifts rotate per cycle)
@@ -502,12 +169,12 @@ const METCONS = {
     "Deload — easy aerobic RUN: 25-30 min conversational",
   ],
   sun: [
-    "Pick ONE:\n\n• 30 min brisk walk\n• Yoga flow / mobility 20-30 min\n• Light jump rope 5 min + 15 min mobility\n\nGoal: recovery + blood flow. Not a workout.",
-    "Same as last Sunday — pick your poison. Rest is training too.",
-    "Same as last Sunday — recovery-first.",
-    "Same — mobility, walk, or easy jump rope. No hero moves.",
-    "Same — recovery + blood flow.",
-    "Deload — full rest day OR a light 15 min walk. That's it.",
+    "Pick ONE:\n• 30 min brisk walk\n• Yoga flow / mobility 20-30 min\n• Light jump rope 5 min + 15 min mobility\n\nGoal: recovery + blood flow. Not a workout.",
+    "Pick ONE:\n• 30-40 min easy walk\n• Mobility flow 20-30 min — hips, T-spine, ankles\n• Easy row or bike 15 min + 15 min stretching\n\nRest is training too. Keep it conversational.",
+    "Pick ONE:\n• 30 min walk, outside if you can\n• Yoga or guided mobility 20-30 min\n• 10 min easy jump rope + 20 min foam roll\n\nRecovery first. Nothing that leaves you sore tomorrow.",
+    "Pick ONE:\n• 40 min walk\n• Mobility 20-30 min on whatever is tightest from the week\n• Easy row or bike 15 min, then couch stretch + pigeon, 2 min per side\n\nNo hero moves.",
+    "Pick ONE:\n• 30 min walk\n• Full-body mobility flow 25 min\n• 15 min easy aerobic + 15 min stretching\n\nDeload starts tomorrow — go into it fresh, not beat up.",
+    "Deload — full rest day, or a light 15 min walk. That's it.",
   ],
 };
 
@@ -648,75 +315,6 @@ function getProfilePR(basis) {
   return state.profile.prs[basis] || null;
 }
 
-function scaleWeight(scale, gender) {
-  if (!scale) return null;
-  const rx = gender === "F" ? scale.rxF : scale.rxM;
-  const pr = getProfilePR(scale.basis);
-  if (!pr || !scale.pct) return rx ? rx + " lb" : null;
-  const computed = Math.round((scale.pct * pr) / 5) * 5; // round to nearest 5
-  if (rx === 0 || rx == null) return computed + " lb";
-  // if computed > rx, suggest Rx (don't go heavier than canonical Rx)
-  const suggested = Math.min(computed, rx);
-  if (suggested >= rx) return rx + " lb (Rx)";
-  return suggested + " lb (scaled from Rx " + rx + ")";
-}
-
-function buildDescription(wod, gender) {
-  let desc = wod.description;
-  if (wod.scaling) {
-    for (const key in wod.scaling) {
-      const val = scaleWeight(wod.scaling[key], gender);
-      desc = desc.replace("{" + key + "}", val || "scaled");
-    }
-  }
-  return desc;
-}
-
-function hasRequiredEquipment(wod, equipment) {
-  if (!wod.equipment || wod.equipment.length === 0) return true;
-  return wod.equipment.every(key => equipment[key]);
-}
-
-function recentlyDone(wodId, days) {
-  const cutoff = Date.now() - days * 86400000;
-  return state.history.some(h => h.wodId === wodId && new Date(h.date).getTime() >= cutoff);
-}
-
-function generateWod(focus, timeMin) {
-  const profile = state.profile;
-  if (!profile) return null;
-
-  // 1. Filter by focus
-  let candidates = WODS.filter(w => w.focus === focus);
-
-  // 2. Filter by equipment
-  candidates = candidates.filter(w => hasRequiredEquipment(w, profile.equipment));
-
-  // 3. Filter by time fit (allow ±50% slack)
-  const lo = timeMin * 0.5;
-  const hi = timeMin * 1.5;
-  let timeFit = candidates.filter(w => w.timeMax >= lo && w.timeMin <= hi);
-  if (timeFit.length > 0) candidates = timeFit;
-
-  // 4. Avoid recent (last 14 days), then last 7, then last 3
-  for (const days of [14, 7, 3]) {
-    const filtered = candidates.filter(w => !recentlyDone(w.id, days));
-    if (filtered.length >= 3) { candidates = filtered; break; }
-  }
-
-  if (candidates.length === 0) return null;
-  const pick = candidates[Math.floor(Math.random() * candidates.length)];
-
-  return {
-    id: pick.id,
-    name: pick.name,
-    category: pick.category,
-    focus: pick.focus,
-    description: buildDescription(pick, profile.gender),
-    notes: pick.notes,
-    resultType: pick.resultType,
-  };
-}
 
 // ============================================================
 // UI HELPERS
@@ -771,66 +369,26 @@ function logForDate(iso) {
 // RENDER: SETUP
 // ============================================================
 function renderSetup() {
-  const setup = state._setup || {
-    step: 1,
-    gender: "M",
-    equipment: { barbell: true, plates: true, rack: true, db: true, kb: true, platform: true, pullupBar: false, rings: false, rower: false, bike: false, jumpRope: true, run: true, box: false, wallBall: false },
-    prs: {},
-  };
+  const setup = state._setup || { step: 1, gender: "M", prs: {} };
   state._setup = setup;
 
   const card = el("div", { class: "card p-6 max-w-md mx-auto mt-6" });
 
   if (setup.step === 1) {
-    card.appendChild(el("h2", { class: "text-2xl font-bold mb-1" }, "Welcome to Rise &amp; Grind"));
-    card.appendChild(el("p", { class: "text-slate-400 mb-6" }, "Let's set up your gym in 3 quick steps."));
+    card.appendChild(el("h2", { class: "text-2xl font-bold mb-1" }, "Welcome to Rise & Grind"));
+    card.appendChild(el("p", { class: "text-slate-400 mb-6" }, "Two quick questions and you're training."));
     card.appendChild(el("div", { class: "mb-6" }, [
       el("label", { class: "block text-sm font-semibold mb-2 text-slate-300" }, "Gender (for Rx weight defaults)"),
       el("div", { class: "flex gap-2" }, ["M", "F"].map(g =>
         el("button", { class: "pill flex-1 " + (setup.gender === g ? "active" : ""), onclick: () => { setup.gender = g; render(); } }, g === "M" ? "Male" : "Female")
       )),
     ]));
-    card.appendChild(el("button", { class: "btn-primary w-full", onclick: () => { setup.step = 2; render(); } }, "Next: Equipment"));
+    card.appendChild(el("button", { class: "btn-primary w-full", onclick: () => { setup.step = 2; render(); } }, "Next: Your numbers"));
   }
 
   else if (setup.step === 2) {
-    card.appendChild(el("h2", { class: "text-2xl font-bold mb-1" }, "Your Equipment"));
-    card.appendChild(el("p", { class: "text-slate-400 mb-6" }, "Toggle what you have. WODs will be filtered to match."));
-
-    const equipList = [
-      ["barbell", "Barbell + plates"],
-      ["rack", "Squat rack"],
-      ["platform", "Lifting platform"],
-      ["db", "Dumbbells"],
-      ["kb", "Kettlebells"],
-      ["pullupBar", "Pull-up bar"],
-      ["rings", "Gymnastic rings"],
-      ["rower", "Rower"],
-      ["bike", "Air bike"],
-      ["jumpRope", "Jump rope"],
-      ["run", "Space to run"],
-      ["box", "Plyo box"],
-      ["wallBall", "Wall ball"],
-    ];
-    const grid = el("div", { class: "grid grid-cols-2 gap-2 mb-6" });
-    equipList.forEach(([key, label]) => {
-      const on = !!setup.equipment[key];
-      grid.appendChild(el("button", {
-        class: "pill " + (on ? "active" : ""),
-        onclick: () => { setup.equipment[key] = !on; render(); }
-      }, label));
-    });
-    card.appendChild(grid);
-
-    const navRow = el("div", { class: "flex gap-2" });
-    navRow.appendChild(el("button", { class: "btn-ghost flex-1", onclick: () => { setup.step = 1; render(); } }, "Back"));
-    navRow.appendChild(el("button", { class: "btn-primary flex-1", onclick: () => { setup.step = 3; render(); } }, "Next: PRs"));
-    card.appendChild(navRow);
-  }
-
-  else if (setup.step === 3) {
     card.appendChild(el("h2", { class: "text-2xl font-bold mb-1" }, "Your Numbers"));
-    card.appendChild(el("p", { class: "text-slate-400 mb-6" }, "Enter what you know. Leave blank if unsure — we'll fall back to Rx."));
+    card.appendChild(el("p", { class: "text-slate-400 mb-6" }, "Enter what you know — these scale your lifts automatically. Leave blank if unsure; you can add them later in the PRs tab."));
 
     const prFields = [
       ["backSquat", "Back Squat 1RM"],
@@ -857,7 +415,7 @@ function renderSetup() {
     card.appendChild(grid);
 
     const navRow = el("div", { class: "flex gap-2" });
-    navRow.appendChild(el("button", { class: "btn-ghost flex-1", onclick: () => { setup.step = 2; render(); } }, "Back"));
+    navRow.appendChild(el("button", { class: "btn-ghost flex-1", onclick: () => { setup.step = 1; render(); } }, "Back"));
     navRow.appendChild(el("button", { class: "btn-primary flex-1", onclick: finishSetup }, "Get Started"));
     card.appendChild(navRow);
   }
@@ -867,7 +425,7 @@ function renderSetup() {
 
 function finishSetup() {
   const s = state._setup;
-  state.profile = { gender: s.gender, equipment: s.equipment, prs: s.prs };
+  state.profile = { gender: s.gender, prs: s.prs };
   state.history = [];
   saveState();
   state.view = "today";
@@ -1142,45 +700,6 @@ function renderProgramLogForm(ctx) {
   return card;
 }
 
-function renderLogForm(wod) {
-  const card = el("div", { class: "card p-4 space-y-3" });
-  card.appendChild(el("h3", { class: "text-lg font-bold" }, "Log result"));
-
-  const fields = { result: "", notes: "" };
-  const placeholder = ({ time: "Time (e.g. 8:42)", rounds: "Rounds + reps (e.g. 14 + 7)", weight: "Top weight (e.g. 245 lb)", distance: "Distance/cals (e.g. 7200m)", quality: "How it felt (e.g. solid)" })[wod.resultType] || "Result";
-
-  card.appendChild(el("input", {
-    type: "text", placeholder,
-    class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-full text-slate-100",
-    oninput: (e) => fields.result = e.target.value
-  }));
-  card.appendChild(el("textarea", {
-    placeholder: "Notes (felt strong, scaled X, etc.)", rows: "2",
-    class: "bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 w-full text-slate-100 resize-none",
-    oninput: (e) => fields.notes = e.target.value
-  }));
-  card.appendChild(el("button", {
-    class: "btn-primary w-full",
-    onclick: () => {
-      if (!fields.result.trim()) { alert("Add a result first."); return; }
-      state.history.unshift({
-        id: "h_" + Date.now(),
-        date: todayISO(),
-        wodId: wod.id,
-        wodName: wod.name,
-        description: wod.description,
-        focus: wod.focus,
-        result: fields.result.trim(),
-        notes: fields.notes.trim(),
-      });
-      saveState();
-      state.currentWod = null;
-      render();
-      window.scrollTo(0, 0);
-    }
-  }, "Save & Done"));
-  return card;
-}
 
 // ============================================================
 // RENDER: WEEK
@@ -1366,30 +885,6 @@ function renderSettings() {
   const wrap = el("div", { class: "max-w-md mx-auto p-4 space-y-4" });
   wrap.appendChild(el("h1", { class: "text-3xl font-black tracking-tight mb-4" }, "Settings"));
 
-  // Equipment
-  const equipCard = el("div", { class: "card p-4" });
-  equipCard.appendChild(el("h3", { class: "text-lg font-bold mb-3" }, "Equipment"));
-  const equipList = [
-    ["barbell", "Barbell"], ["rack", "Squat rack"], ["platform", "Platform"],
-    ["db", "Dumbbells"], ["kb", "Kettlebells"], ["pullupBar", "Pull-up bar"],
-    ["rings", "Rings"], ["rower", "Rower"], ["bike", "Air bike"],
-    ["jumpRope", "Jump rope"], ["run", "Run space"], ["box", "Plyo box"], ["wallBall", "Wall ball"],
-  ];
-  const grid = el("div", { class: "grid grid-cols-2 gap-2" });
-  equipList.forEach(([key, label]) => {
-    const on = !!state.profile.equipment[key];
-    grid.appendChild(el("button", {
-      class: "pill " + (on ? "active" : ""),
-      onclick: () => {
-        state.profile.equipment[key] = !on;
-        saveState();
-        render();
-      }
-    }, label));
-  });
-  equipCard.appendChild(grid);
-  wrap.appendChild(equipCard);
-
   // Gender
   const genderCard = el("div", { class: "card p-4" });
   genderCard.appendChild(el("h3", { class: "text-lg font-bold mb-3" }, "Rx defaults"));
@@ -1449,7 +944,9 @@ function renderSettings() {
       localStorage.removeItem(STORAGE_KEY);
       state.profile = null;
       state.history = [];
-      state.currentWod = null;
+      state.selectedDate = null;
+      state.weekAnchor = null;
+      state.editingLog = null;
       state.view = "setup";
       render();
     }
@@ -1457,7 +954,7 @@ function renderSettings() {
   wrap.appendChild(resetCard);
 
   // About
-  wrap.appendChild(el("div", { class: "text-center text-xs text-slate-600 pt-4" }, "Rise &amp; Grind v2 — your week at a glance · 100% offline"));
+  wrap.appendChild(el("div", { class: "text-center text-xs text-slate-600 pt-4" }, "Rise & Grind v2 — your week at a glance · 100% offline"));
 
   return wrap;
 }
