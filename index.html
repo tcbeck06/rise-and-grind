@@ -339,6 +339,7 @@ function getProgrammedWorkout(ctx) {
       B: fillLoads(metcon),
       workWeight: lift.then ? secondWeight : work,
       rampLight: !!lift.light,
+      liftName: lift.name + (lift.then ? " + " + lift.then.name : ""),
     };
   }
   return { A: fillLoads(metcon), B: null };
@@ -426,6 +427,23 @@ function relativeDayLabel(day, today) {
   if (n === 1) return "Tomorrow";
   if (n > 1) return "In " + n + " days";
   return "";
+}
+
+// Every programmed log carries its slot in wodId as program_<day>_c<cycle>w<week>.
+// Matching on day and week while ignoring the cycle finds the same session the
+// last times it came round — six weeks apart.
+function priorResults(ctx, limit) {
+  const re = new RegExp("^program_" + ctx.template.key + "_c(\\d+)w" + ctx.week + "$");
+  const out = [];
+  for (let i = 0; i < state.history.length; i++) {
+    const h = state.history[i];
+    if (!h.programmed || h.date === ctx.iso) continue;
+    const m = re.exec(h.wodId || "");
+    if (!m) continue;
+    out.push({ cycle: parseInt(m[1], 10), date: h.date, result: h.result, lift: h.lift || null });
+    if (out.length >= (limit || 3)) break;
+  }
+  return out;
 }
 
 function logForDate(iso) {
@@ -623,6 +641,28 @@ function collapsibleCard(title, colorClass, items, open) {
   return box;
 }
 
+function lastTimeCard(ctx) {
+  const prior = priorResults(ctx, 3);
+  if (!prior.length) return null;
+  const card = el("div", { class: "card p-4 border-amber-700/40" });
+  card.appendChild(el("div", { class: "text-xs uppercase tracking-wider text-amber-400 font-bold mb-2" },
+    prior.length === 1 ? "Last time" : "Last times"));
+  const list = el("div", { class: "space-y-1.5" });
+  prior.forEach((x, i) => {
+    const when = dateFromISO(x.date).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    list.appendChild(el("div", { class: "flex gap-2 text-sm " + (i === 0 ? "text-slate-100 font-semibold" : "text-slate-400") }, [
+      el("span", { class: "text-slate-500 shrink-0 w-20" }, "C" + x.cycle + " \u00b7 " + when),
+      el("span", { class: "flex-1 wod-text" }, x.result + (x.lift ? " (" + x.lift + ")" : "")),
+    ]));
+  });
+  card.appendChild(list);
+  if (ctx.template.hasStrength) {
+    card.appendChild(el("div", { class: "text-xs text-slate-500 mt-2 italic" },
+      "The strength lift rotates each cycle — the metcon is the part that repeats."));
+  }
+  return card;
+}
+
 function renderProgrammedDay(ctx) {
   const wrap = el("div", { class: "space-y-4" });
   const { cycleNum, week, template } = ctx;
@@ -654,6 +694,10 @@ function renderProgrammedDay(ctx) {
     primary.appendChild(el("div", { class: "wod-text text-slate-100 font-semibold" }, "B. " + workout.B));
   }
   wrap.appendChild(primary);
+
+  // What you did the last times this exact session came round
+  const lastTime = lastTimeCard(ctx);
+  if (lastTime) wrap.appendChild(lastTime);
 
   // Accessory — the muscle-building half. Metcons stay as programmed.
   if (template.accessory && template.accessory.length) {
@@ -749,6 +793,7 @@ function renderProgramLogForm(ctx) {
           focus: "program",
           result: fields.result.trim() || "completed",
           notes: fields.notes.trim(),
+          lift: workout.liftName || null,
           programmed: true,
         });
         state.history.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
