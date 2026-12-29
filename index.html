@@ -978,7 +978,7 @@ function renderWeek() {
     const isTdy = iso === tIso;
     const isPast = iso < tIso;
     if (logged) doneCount++;
-    if (isPast || isTdy) elapsedCount++;
+    if ((isPast || isTdy) && ctx) elapsedCount++;
 
     const rightBadge = logged
       ? el("span", { class: "text-emerald-400 font-black text-lg leading-none" }, "\u2713")
