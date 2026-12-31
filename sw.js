@@ -1,4 +1,4 @@
-const CACHE = 'rise-and-grind-v3';
+const CACHE = 'rise-and-grind-v4';
 const ASSETS = [
   './',
   './index.html',
